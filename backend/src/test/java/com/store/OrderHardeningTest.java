@@ -223,10 +223,10 @@ class OrderHardeningTest extends AbstractOrderTest {
         String url = "/api/admin/settings/order-limits";
         JsonNode defaults = call(get(url), admin, null, 200);
         assertThat(defaults.toString()).contains("\"maxUnpaidPerEmail\":2", "\"maxUnpaidPerUser\":2", "\"maxUnpaidPerIp\":2",
-                "\"maxReservedPiecesPerIp\":50", "\"maxReservedPiecesPerUser\":20");
+                "\"maxReservedPiecesPerIp\":50", "\"maxReservedPiecesPerUser\":20", "\"maxEmailsPerIp\":3");
         try {
-            call(put(url), admin, "{\"maxUnpaidPerEmail\":0,\"maxUnpaidPerUser\":1,\"maxUnpaidPerIp\":1,\"maxReservedPiecesPerIp\":1,\"maxReservedPiecesPerUser\":1}", 400);
-            call(put(url), admin, "{\"maxUnpaidPerEmail\":9,\"maxUnpaidPerUser\":9,\"maxUnpaidPerIp\":9,\"maxReservedPiecesPerIp\":5,\"maxReservedPiecesPerUser\":20}", 200);
+            call(put(url), admin, "{\"maxUnpaidPerEmail\":0,\"maxUnpaidPerUser\":1,\"maxUnpaidPerIp\":1,\"maxReservedPiecesPerIp\":1,\"maxReservedPiecesPerUser\":1,\"maxEmailsPerIp\":9}", 400);
+            call(put(url), admin, "{\"maxUnpaidPerEmail\":9,\"maxUnpaidPerUser\":9,\"maxUnpaidPerIp\":9,\"maxReservedPiecesPerIp\":5,\"maxReservedPiecesPerUser\":20,\"maxEmailsPerIp\":9}", 200);
             Product p = createProduct(unique("Pieces"), "10.00", 100);
             String email = unique("pieces") + "@test.local";
             long id = call(post("/api/orders").header("X-Real-IP", "192.0.2.50"), null,
@@ -248,8 +248,11 @@ class OrderHardeningTest extends AbstractOrderTest {
         User owner = createUser(Role.CUSTOMER);
         String body = courierBody(owner.getEmail().toUpperCase(), p.getId(), 1);
         assertError(call(post("/api/orders"), null, body, 409), "EMAIL_TAKEN");
-        assertError(call(post("/api/orders"), bearer(Role.CUSTOMER), body, 409), "EMAIL_TAKEN");
         assertThat(stock(p)).isEqualTo(10);
+        // a signed-in buyer's order always gets the account's own email
+        User other = createUser(Role.CUSTOMER);
+        assertThat(call(post("/api/orders"), bearer(other), body, 201).get("contact").get("email").asString())
+                .isEqualToIgnoringCase(other.getEmail());
         place(bearer(owner), body);
 
         long guest = placeGuest(p, 1).get("id").asLong();
@@ -288,7 +291,7 @@ class OrderHardeningTest extends AbstractOrderTest {
             assertError(call(post("/api/orders"), null, bad, 400), "VALIDATION_FAILED");
         }
         String manager = bearer(Role.MANAGER);
-        String product = "{\"name\":\"n\",\"category\":\"c\",\"regularPrice\":%s,\"costPrice\":1,\"stock\":1,\"imageUrl\":\"%s\"}";
+        String product = "{\"name\":\"n\",\"categories\":[\"c\"],\"regularPrice\":%s,\"costPrice\":1,\"stock\":1,\"imageUrl\":\"%s\"}";
         for (String url : List.of("javascript:alert(1)", "http://example.com/a.png", "https://")) {
             assertError(call(post("/api/admin/products"), manager, product.formatted("10", url), 400), "VALIDATION_FAILED");
         }

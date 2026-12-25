@@ -3,6 +3,7 @@ package com.store.user;
 import com.store.common.AuditService;
 import com.store.common.BadRequestException;
 import com.store.common.ConflictException;
+import com.store.common.EmailTokens;
 import com.store.common.ForbiddenException;
 import com.store.common.NotFoundException;
 import com.store.common.PasswordPolicy;
@@ -13,6 +14,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -30,9 +32,14 @@ public class UserService {
     private final PasswordEncoder encoder;
     private final Clock clock;
     private final AuditService audit;
+    private final EmailTokens emailTokens;
+    private final ApplicationEventPublisher events;
 
     public UserService(UserRepository users, AddressRepository addresses, OrderRepository orders,
-                       PasswordEncoder encoder, Clock clock, AuditService audit) {
+                       PasswordEncoder encoder, Clock clock, AuditService audit,
+                       EmailTokens emailTokens, ApplicationEventPublisher events) {
+        this.emailTokens = emailTokens;
+        this.events = events;
         this.users = users;
         this.addresses = addresses;
         this.orders = orders;
@@ -94,6 +101,9 @@ public class UserService {
         u.setPasswordHash(encoder.encode(rawPassword));
         u.setMustChangePassword(mustChange);
         u.revokeTokens();
+        if (u.getId() != null) {
+            emailTokens.revokeAll(u.getId()); // a reset link requested earlier must not undo this
+        }
     }
 
     @Transactional(readOnly = true)
@@ -153,6 +163,7 @@ public class UserService {
         User u = find(id);
         requireCustomerOrAdmin(actorRole, u);
         String before = u.getEmail() + ", " + u.getPhone();
+        String oldEmail = u.getEmail();
         if (req.email() != null && !req.email().isBlank()) {
             String normalized = normalizeEmail(req.email());
             if (users.existsByEmailIgnoreCaseAndIdNot(normalized, id)) {
@@ -164,6 +175,11 @@ public class UserService {
             u.setPhone(req.phone().trim());
         }
         users.flush();
+        if (!oldEmail.equals(u.getEmail())) {
+            emailTokens.revokeAll(id); // links sent to the old address must stop working
+            u.setEmailChangedAt(clock.instant());
+            events.publishEvent(new EmailChanged(oldEmail));
+        }
         audit.record(actorId, "CONTACT_CHANGED", "USER", id, before + " -> " + u.getEmail() + ", " + u.getPhone());
         return UserDto.from(u);
     }
@@ -174,6 +190,9 @@ public class UserService {
         }
         User u = lock(id);
         Role before = u.getRole();
+        if (role != Role.CUSTOMER && !u.isEmailVerified()) {
+            throw new ConflictException("EMAIL_NOT_CONFIRMED", "This user has not confirmed the email yet");
+        }
         u.setRole(role);
         if (before == Role.CUSTOMER && role != Role.CUSTOMER) {
             u.setMustChangePassword(true); // the old one only had to meet the weaker customer rules

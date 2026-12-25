@@ -1,36 +1,45 @@
-<mat-toolbar color="primary" class="bar">
-  <a routerLink="/" class="title" data-testid="nav-home-logo">Store</a>
-  <nav class="links">
-    <a mat-button routerLink="/" data-testid="nav-home">Home</a>
-    <a mat-button routerLink="/products" data-testid="nav-products">Products</a>
-    <a mat-button routerLink="/track" data-testid="nav-track">Track order</a>
-  </nav>
+<mat-toolbar class="bar">
+  <div class="left">
+    <a routerLink="/" class="title" data-testid="nav-home-logo">Store</a>
+    <nav class="links">
+      <a mat-button routerLink="/" class="wide" data-testid="nav-home">Home</a>
+      <a mat-button routerLink="/products" data-testid="nav-products">Products</a>
+    </nav>
+  </div>
   <form class="search" (ngSubmit)="search()">
     <input name="q" [(ngModel)]="query" placeholder="Search products" aria-label="Search products" data-testid="nav-search" />
     <button mat-icon-button type="submit" aria-label="Search" data-testid="nav-search-submit"><mat-icon>search</mat-icon></button>
   </form>
-  <span class="spacer"></span>
-  <a mat-icon-button routerLink="/cart" aria-label="Cart" data-testid="nav-cart">
-    <mat-icon [matBadge]="cart.count()" [matBadgeHidden]="cart.count() === 0" matBadgeSize="small" aria-hidden="false">shopping_cart</mat-icon>
-  </a>
-  <span class="visually-hidden" data-testid="cart-count">{{ cart.count() }}</span>
-  @if (auth.isLoggedIn()) {
-    <button mat-button [matMenuTriggerFor]="menu" data-testid="nav-account-menu">
-      <mat-icon>account_circle</mat-icon> {{ auth.user()?.firstName }}
-    </button>
-    <mat-menu #menu="matMenu">
-      <a mat-menu-item routerLink="/account" data-testid="nav-account">My account</a>
-      <a mat-menu-item routerLink="/my-orders" data-testid="nav-my-orders">My orders</a>
-      @if (auth.hasRole('EMPLOYEE')) {
-        <a mat-menu-item routerLink="/admin" data-testid="nav-admin">Staff panel</a>
-      }
-      <button mat-menu-item (click)="auth.logout()" data-testid="nav-logout">Logout</button>
-    </mat-menu>
-  } @else {
-    <a mat-button routerLink="/login" data-testid="nav-login">Log in</a>
-    <a mat-button routerLink="/register" data-testid="nav-register">Register</a>
-  }
+  <div class="right">
+    @if (cart.count() > 0) {
+      <a routerLink="/cart" class="cart-sum" data-testid="nav-cart-total">{{ cart.total() | currency: 'PLN' }}</a>
+    }
+    <a mat-icon-button routerLink="/cart" aria-label="Cart" data-testid="nav-cart">
+      <mat-icon [matBadge]="cart.count()" [matBadgeHidden]="cart.count() === 0" matBadgeSize="medium" aria-hidden="false">shopping_cart</mat-icon>
+    </a>
+    <span class="visually-hidden" data-testid="cart-count">{{ cart.count() }}</span>
+    @if (auth.isLoggedIn()) {
+      <button mat-button [matMenuTriggerFor]="menu" class="account" [attr.aria-label]="'Account: ' + auth.user()?.firstName" data-testid="nav-account-menu">
+        <mat-icon>account_circle</mat-icon> <span class="wide">{{ auth.user()?.firstName }}</span>
+      </button>
+      <mat-menu #menu="matMenu">
+        <a mat-menu-item routerLink="/account" data-testid="nav-account">My account</a>
+        <a mat-menu-item routerLink="/my-orders" data-testid="nav-my-orders">My orders</a>
+        @if (auth.hasRole('EMPLOYEE')) {
+          <a mat-menu-item routerLink="/admin" data-testid="nav-admin">Staff panel</a>
+        }
+        <button mat-menu-item (click)="auth.logout()" data-testid="nav-logout">Logout</button>
+      </mat-menu>
+    } @else {
+      <a mat-button routerLink="/login" data-testid="nav-login">Log in</a>
+      <a mat-button routerLink="/register" class="wide" data-testid="nav-register">Register</a>
+    }
+  </div>
 </mat-toolbar>
 <main>
   <router-outlet />
 </main>
+<footer class="footer" data-testid="footer">
+  <a routerLink="/track" data-testid="nav-track">Track order</a>
+  <span>Contact: <a href="mailto:store@test.com" data-testid="footer-email">store&#64;test.com</a></span>
+</footer>

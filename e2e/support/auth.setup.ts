@@ -16,7 +16,7 @@ setup('save storageState per role', async ({ baseURL }) => {
       // The whole suite orders from one address, so the limits are raised on this throwaway database.
       const limits = await ctx.put('/api/admin/settings/order-limits', {
         headers: { Authorization: `Bearer ${body.token}` },
-        data: { maxUnpaidPerEmail: 100, maxUnpaidPerUser: 100, maxUnpaidPerIp: 10000, maxReservedPiecesPerIp: 100000, maxReservedPiecesPerUser: 100000 },
+        data: { maxUnpaidPerEmail: 100, maxUnpaidPerUser: 100, maxUnpaidPerIp: 10000, maxReservedPiecesPerIp: 100000, maxReservedPiecesPerUser: 100000, maxEmailsPerIp: 100000 },
       });
       if (!limits.ok()) throw new Error(`raising order limits failed: ${limits.status()}`);
     }

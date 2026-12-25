@@ -3,9 +3,13 @@ package com.store.product;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * stock and soldCount are insert-only here: they change exclusively through the atomic UPDATE queries in
@@ -31,8 +35,11 @@ public class Product {
     @Column(name = "image_url")
     private String imageUrl;
 
-    @Column(nullable = false)
-    private String category;
+    @ManyToMany
+    @JoinTable(name = "product_categories", joinColumns = @JoinColumn(name = "product_id"),
+            inverseJoinColumns = @JoinColumn(name = "category_id"))
+    @BatchSize(size = 50)
+    private Set<Category> categories = new HashSet<>();
 
     @Column(name = "regular_price", nullable = false)
     private BigDecimal regularPrice;
@@ -62,6 +69,10 @@ public class Product {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    public List<String> categoryNames() {
+        return categories.stream().map(Category::getName).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
 
     public StockState stockState() {
         if (stock <= 0) {

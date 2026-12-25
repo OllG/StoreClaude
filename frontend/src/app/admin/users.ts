@@ -138,13 +138,13 @@ export class ResetPasswordDialog {
             @let self = u.id === auth.user()?.id;
             <tr [attr.data-testid]="'user-row-' + u.id" [attr.data-email]="u.email">
               <td>{{ u.firstName }} {{ u.lastName }}</td>
-              <td data-testid="user-row-email">{{ u.email }}</td>
-              <td>
+              <td data-label="Email" data-testid="user-row-email">{{ u.email }}</td>
+              <td data-label="Role">
                 <mat-select [value]="u.role" [disabled]="self" (selectionChange)="changeRole(u, $event.value)" aria-label="Role" data-testid="user-role-select">
                   @for (r of roles; track r) { <mat-option [value]="r" [attr.data-testid]="'user-role-option-' + r">{{ roleLabels[r] }}</mat-option> }
                 </mat-select>
               </td>
-              <td><mat-slide-toggle [checked]="u.active" [disabled]="self" (change)="changeActive(u, $event.checked)" aria-label="Active" data-testid="user-active-toggle" /></td>
+              <td data-label="Active"><mat-slide-toggle [checked]="u.active" [disabled]="self" (change)="changeActive(u, $event.checked)" aria-label="Active" data-testid="user-active-toggle" /></td>
               <td><button mat-button [disabled]="self" (click)="resetPassword(u)" data-testid="user-reset-password">Reset password</button></td>
             </tr>
           }

@@ -69,7 +69,6 @@ public abstract class AbstractIntegrationTest {
     protected Product createProduct(String name, String price, int stock) {
         Product p = new Product();
         p.setName(name);
-        p.setCategory("test");
         p.setRegularPrice(new BigDecimal(price));
         p.setCostPrice(new BigDecimal("1.00"));
         p.setStock(stock);

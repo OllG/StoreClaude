@@ -12,7 +12,8 @@ test.describe('manager', () => {
     await expect(page.getByTestId('product-input-name')).toBeFocused(); // the dialog is open; typing earlier can get lost
     await page.getByTestId('product-input-name').fill(name);
     await page.getByTestId('product-input-description').fill('Added by e2e');
-    await page.getByTestId('product-input-category').fill('E2E');
+    await page.getByTestId('product-input-category').fill(`UI ${uid()}`);
+    await page.getByTestId('product-category-add').click();
     await page.getByTestId('product-input-price').fill('42.5');
     await page.getByTestId('product-input-cost').fill('20');
     await page.getByTestId('product-input-stock').fill('8');
@@ -25,6 +26,23 @@ test.describe('manager', () => {
     await expect(row).toBeVisible();
     await expect(row.getByTestId('product-row-stock')).toHaveText('8');
     await expect(row.getByTestId('product-row-status')).toContainText('ACTIVE');
+  });
+
+  test('adds, renames and deletes a category', async ({ page }) => {
+    const name = `Cat ${uid()}`;
+    page.on('dialog', (d) => d.accept());
+    await page.goto('/admin');
+    await page.getByTestId('admin-menu-categories').click();
+    await page.getByTestId('category-name').fill(name);
+    await page.getByTestId('category-add').click();
+    const row = page.locator(`[data-category-name="${name}"]`);
+    await expect(row.getByTestId('category-row-count')).toHaveText('0');
+    await row.getByTestId('category-rename').click();
+    await page.getByTestId('category-rename-input').fill(`${name} new`);
+    await page.getByTestId('category-rename-save').click();
+    const renamed = page.locator(`[data-category-name="${name} new"]`);
+    await renamed.getByTestId('category-delete').click();
+    await expect(renamed).toHaveCount(0);
   });
 
   test('sets a discount via the UI and sees it on the home page', async ({ page, manager }) => {

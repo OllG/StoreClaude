@@ -3,6 +3,7 @@ import { Component, computed, input } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
 import { inject } from '@angular/core';
+import { AuthService } from '../core/auth.service';
 
 @Component({
   selector: 'app-order-confirmation',
@@ -18,11 +19,20 @@ import { inject } from '@angular/core';
     @if (paymentDueAt(); as due) {
       <p data-testid="confirmation-payment-due">Please pay by <b>{{ due | date: 'medium' }}</b>. After that the order is cancelled automatically.</p>
     }
-    <a mat-flat-button routerLink="/products" data-testid="confirmation-continue">Continue shopping</a>
+    <div class="actions">
+      @if (signedIn) {
+        <a mat-flat-button routerLink="/my-orders" data-testid="confirmation-orders">Go to my orders</a>
+      } @else {
+        <a mat-flat-button routerLink="/track" [state]="{ number: number(), email: email() }" data-testid="confirmation-orders">View your order</a>
+      }
+      <a mat-button routerLink="/products" data-testid="confirmation-continue">Back to products</a>
+    </div>
   `,
+  styles: `.actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }`,
 })
 export class OrderConfirmation {
   readonly number = input.required<string>();
+  protected readonly signedIn = inject(AuthService).isLoggedIn();
   private readonly nav = inject(Router).getCurrentNavigation()?.extras.state as
     | { email?: string; paymentDueAt?: string }
     | undefined;

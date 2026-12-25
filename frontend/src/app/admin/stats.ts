@@ -6,7 +6,7 @@ import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { ChartConfiguration } from 'chart.js';
+import { Chart, ChartConfiguration } from 'chart.js';
 import { BaseChartDirective } from 'ng2-charts';
 import { AdminApi } from '../core/admin-api.service';
 import { Granularity, StatsDto } from '../core/models';
@@ -58,10 +58,11 @@ const grid = { color: 'rgba(0,0,0,0.08)' };
     }
   `,
   styles: `
-    .tiles { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 0; }
-    .tile { border: 1px solid var(--mat-sys-outline-variant); border-radius: 8px; padding: 12px 20px; display: flex; flex-direction: column; min-width: 160px; }
-    .tile b { font-size: 24px; }
-    .chart { position: relative; height: 300px; max-width: 960px; }
+    .tiles { display: flex; gap: 1rem; flex-wrap: wrap; margin: 0.75rem 0; }
+    .tile { border: 1px solid var(--mat-sys-outline-variant); border-radius: 0.5rem; padding: 0.75rem 1.25rem; display: flex; flex-direction: column; min-width: 10rem; }
+    .tile b { font-size: 1.5rem; }
+    @media (max-width: 600px) { .tiles { gap: 8px; } .tile { flex: 1 1 100%; box-sizing: border-box; } }
+    .chart { position: relative; height: 18.75rem; max-width: 60rem; }
   `,
 })
 export class Stats {
@@ -105,6 +106,8 @@ export class Stats {
   };
 
   constructor() {
+    // chart text is drawn in px, so it follows the page's text size here
+    Chart.defaults.font.size = 0.75 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
     this.load();
   }
 

@@ -174,7 +174,7 @@ class ProductDiscountIntegrationTest extends AbstractIntegrationTest {
         mvc.perform(post("/api/admin/products").header("Authorization", bearer(Role.MANAGER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"%s","description":"d","category":"cat","regularPrice":12.50,"costPrice":5,"stock":4}"""
+                                {"name":"%s","description":"d","categories":["cat"],"regularPrice":12.50,"costPrice":5,"stock":4}"""
                                 .formatted(name)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.lowStockThreshold").value(5))
@@ -201,7 +201,7 @@ class ProductDiscountIntegrationTest extends AbstractIntegrationTest {
                     .andExpect(jsonPath("$.code").value("CONFLICT"));
             mvc.perform(put("/api/admin/products/" + p.getId()).header("Authorization", manager)
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                                    {"name":"%s","category":"test","regularPrice":%s,"costPrice":1}"""
+                                    {"name":"%s","categories":["test"],"regularPrice":%s,"costPrice":1}"""
                                     .formatted(p.getName(), price)))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("CONFLICT"));

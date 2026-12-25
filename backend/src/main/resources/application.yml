@@ -60,6 +60,9 @@ app:
   mail:
     from-name: ${MAIL_FROM_NAME:Web Store}
     site-url: ${MAIL_SITE_URL:http://localhost:4200}
+  # TESTING ONLY: buyers can advance their own orders without paying. The dev profile turns it on.
+  testing:
+    order-steps: false
   # First admin outside the dev profile; used only while no admin exists.
   bootstrap:
     admin-email: ${ADMIN_EMAIL:}

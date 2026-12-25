@@ -41,13 +41,19 @@ describe('orderActions', () => {
     expect(a.cancel).toBe(false);
     expect(o('RETURN_IN_TRANSIT', 'T', 'R1').receiveWarning).toBe(false);
   });
-  it('CANCELLED_AWAITING_REFUND: refund only', () => {
-    const a = o('CANCELLED_AWAITING_REFUND');
+  it('RETURN_CREATED: mark the return shipped, not received yet', () => {
+    const a = o('RETURN_CREATED', 'T', 'R1');
+    expect(a.markReturnShipped).toBe(true);
+    expect(a.receive).toBe(false);
+    expect(a.refund).toBe(false);
+  });
+  it.each(['CANCELLED_AWAITING_REFUND', 'RETURN_RECEIVED'] as OrderStatus[])('%s: refund only', (s) => {
+    const a = o(s);
     expect(a.refund).toBe(true);
     expect(a.cancel).toBe(false);
     expect(a.receive).toBe(false);
   });
-  it.each(['DELIVERED', 'CANCELLED'] as OrderStatus[])('%s: no actions', (s) => {
+  it.each(['DELIVERED', 'CANCELLED', 'REFUNDED'] as OrderStatus[])('%s: no actions', (s) => {
     expect(Object.values(o(s)).some((v) => v === true)).toBe(false);
     expect(o(s).cancelPath).toBeNull();
   });

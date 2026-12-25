@@ -14,6 +14,7 @@ describe('ProductList', () => {
     const products = (): TestRequest[] => ctrl.match((r) => r.url === '/api/products');
     await fixture.whenStable();
     ctrl.expectOne('/api/products/categories').flush(['Lamps']);
+    await fixture.whenStable();
     expect(products()).toHaveLength(1);
     const input: HTMLInputElement = fixture.nativeElement.querySelector('[data-testid="product-search"]');
     return { fixture, products, input };
@@ -32,9 +33,9 @@ describe('ProductList', () => {
     const { fixture, products, input } = await setup();
     input.value = 'lam';
     input.dispatchEvent(new Event('input'));
-    const [category, sort] = fixture.debugElement.queryAll(By.directive(MatSelect));
+    const sort = fixture.debugElement.query(By.directive(MatSelect));
 
-    category.triggerEventHandler('selectionChange', { value: 'Lamps' });
+    fixture.nativeElement.querySelector('[data-testid="category-option-Lamps"]').click();
     await fixture.whenStable();
     let requests = products();
     expect(requests).toHaveLength(1);

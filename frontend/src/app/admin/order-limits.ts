@@ -38,10 +38,14 @@ import { AdminApi } from '../core/admin-api.service';
         <mat-label>Reserved pieces per registered account</mat-label>
         <input matInput type="number" min="1" formControlName="maxReservedPiecesPerUser" data-testid="limit-pieces-user" />
       </mat-form-field>
+      <mat-form-field>
+        <mat-label>Email addresses per IP address in 24 hours</mat-label>
+        <input matInput type="number" min="1" formControlName="maxEmailsPerIp" data-testid="limit-emails-ip" />
+      </mat-form-field>
       <button mat-flat-button type="submit" [disabled]="form.invalid || busy()" data-testid="limits-save">Save</button>
     </form>
   `,
-  styles: `.form { display: flex; flex-direction: column; max-width: 360px; }`,
+  styles: `.form { display: flex; flex-direction: column; max-width: 22.5rem; }`,
 })
 export class OrderLimitsPage {
   private readonly api = inject(AdminApi);
@@ -55,6 +59,7 @@ export class OrderLimitsPage {
     maxUnpaidPerIp: [0, this.rules],
     maxReservedPiecesPerIp: [0, this.rules],
     maxReservedPiecesPerUser: [0, this.rules],
+    maxEmailsPerIp: [0, this.rules],
   });
 
   protected readonly loadFailed = signal(false);

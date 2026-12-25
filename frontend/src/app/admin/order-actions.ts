@@ -12,6 +12,8 @@ export interface OrderActions {
   markDelivered: boolean;
   cancel: boolean;
   cancelPath: CancelPath | null;
+  /** The buyer's return parcel is on its way. */
+  markReturnShipped: boolean;
   returnTrackingForm: boolean;
   receive: boolean;
   /** The contract allows receiving without a return tracking number; the UI warns instead of blocking. */
@@ -29,6 +31,7 @@ const NONE: OrderActions = {
   markDelivered: false,
   cancel: false,
   cancelPath: null,
+  markReturnShipped: false,
   returnTrackingForm: false,
   receive: false,
   receiveWarning: false,
@@ -56,8 +59,11 @@ export function orderActions(o: Pick<OrderDto, 'status' | 'trackingNumber' | 're
       };
     case 'SHIPPED':
       return { ...NONE, markDelivered: true, cancel: true, cancelPath: 'RETURN' };
+    case 'RETURN_CREATED':
+      return { ...NONE, markReturnShipped: true, returnTrackingForm: true };
     case 'RETURN_IN_TRANSIT':
       return { ...NONE, returnTrackingForm: true, receive: true, receiveWarning: !o.returnTrackingNumber };
+    case 'RETURN_RECEIVED':
     case 'CANCELLED_AWAITING_REFUND':
       return { ...NONE, refund: true };
     default:
@@ -70,5 +76,5 @@ export const CANCEL_PATH_TEXT: Record<CancelPath, string> = {
   REFUND:
     'The order is paid but not shipped. The stock is returned now and the order waits for a refund ("Cancelled – awaiting refund").',
   RETURN:
-    'The order is already shipped. It moves to "Return in transit"; the stock is returned only after the parcel is received and inspected, then a refund follows.',
+    'The order is already shipped. It moves to "Return shipped"; the stock is returned only after the parcel is received and inspected, then a refund follows.',
 };

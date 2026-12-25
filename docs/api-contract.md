@@ -13,8 +13,8 @@ Binding for both sides. The business rules live in CLAUDE.md; this file fixes th
   - `ProductStatus`: ACTIVE, PHASING_OUT, INACTIVE
   - `StockState`: IN_STOCK, LOW, OUT
   - `ShipmentMethod`: COURIER, PARCEL_LOCKER, STORE_PICKUP
-  - `OrderStatus`: AWAITING_PAYMENT, IN_REALIZATION, AWAITING_COURIER, SHIPPED, DELIVERED, CANCELLED_AWAITING_REFUND, RETURN_IN_TRANSIT, CANCELLED
-  - `OrderGroup`: ACTIVE (AWAITING_PAYMENT..SHIPPED), CANCELLING (RETURN_IN_TRANSIT, CANCELLED_AWAITING_REFUND), FINISHED (DELIVERED, CANCELLED)
+  - `OrderStatus`: AWAITING_PAYMENT, IN_REALIZATION, AWAITING_COURIER, SHIPPED, DELIVERED, CANCELLED_AWAITING_REFUND, CANCELLED, and for returns by the buyer RETURN_CREATED, RETURN_IN_TRANSIT (also a shipped order cancelled by staff), RETURN_RECEIVED, REFUNDED
+  - `OrderGroup`: ACTIVE (AWAITING_PAYMENT..SHIPPED), CANCELLING (RETURN_CREATED, RETURN_IN_TRANSIT, RETURN_RECEIVED, CANCELLED_AWAITING_REFUND), FINISHED (DELIVERED, CANCELLED, REFUNDED)
   - `PaymentMethod`: FAST, BANK_TRANSFER
   - `DiscountType`: PERCENT, PRICE
   - `Granularity`: DAY, WEEK, MONTH
@@ -27,7 +27,7 @@ AddressDto     { id, label, street, city, postalCode, country, isDefault }      
 AddressInput   { street, city, postalCode, country }                                // order snapshot, no id
 ContactDto     { firstName, lastName, email, phone }
 DiscountInfo   { id, type, value, endsAt }
-ProductDto     { id, name, description, imageUrl|null, category, regularPrice, price, discount: DiscountInfo|null,
+ProductDto     { id, name, description, imageUrl|null, categories: string[], regularPrice, price, discount: DiscountInfo|null,
                  stock, lowStockThreshold, stockState, status }                     // price = effective price
 AdminProductDto = ProductDto + { costPrice, soldCount, createdAt }
 DiscountDto    { id, productId, productName, type, value, startsAt, endsAt, createdBy (name), active (boolean, now within range) }
@@ -92,13 +92,13 @@ Setting `isDefault: true` on one address clears it on the others. The first addr
 | GET | /admin/orders | `group, status, q (number/email/name), page, size` | Page<OrderSummaryDto> newest first |
 | GET | /admin/orders/{id} | | OrderDto |
 | POST | /admin/orders/{id}/mark-paid | `{ note? }` | OrderDto |
-| PATCH | /admin/orders/{id}/status | `{ status, note? }` | OrderDto. Allowed: IN_REALIZATION→AWAITING_COURIER, AWAITING_COURIER→SHIPPED (needs trackingNumber), SHIPPED→DELIVERED |
+| PATCH | /admin/orders/{id}/status | `{ status, note? }` | OrderDto. Allowed: IN_REALIZATION→AWAITING_COURIER, AWAITING_COURIER→SHIPPED (needs trackingNumber), SHIPPED→DELIVERED, RETURN_CREATED→RETURN_IN_TRANSIT |
 | PATCH | /admin/orders/{id}/shipment | `{ carrier, trackingNumber }` | OrderDto (not after DELIVERED or any cancellation status) |
 | PATCH | /admin/orders/{id}/contact | `{ contact: ContactDto, address?: AddressInput, parcelLockerCode? }` | OrderDto (only before SHIPPED) |
 | POST | /admin/orders/{id}/cancel | `{ reason }` | OrderDto (path from rule 5a) |
-| PATCH | /admin/orders/{id}/return-shipment | `{ returnTrackingNumber }` | OrderDto (RETURN_IN_TRANSIT only) |
-| POST | /admin/orders/{id}/return-received | `{ items: [{ orderItemId, restockQuantity }], note? }` (missing item = full quantity) | OrderDto |
-| POST | /admin/orders/{id}/refund | `{ amount?, reference }` | OrderDto |
+| PATCH | /admin/orders/{id}/return-shipment | `{ returnTrackingNumber }` | OrderDto (RETURN_CREATED or RETURN_IN_TRANSIT only) |
+| POST | /admin/orders/{id}/return-received | `{ items: [{ orderItemId, restockQuantity }], note? }` (missing item = full quantity) | OrderDto (RETURN_IN_TRANSIT only): RETURN_RECEIVED if it had been delivered, else CANCELLED_AWAITING_REFUND |
+| POST | /admin/orders/{id}/refund | `{ amount?, reference }` | OrderDto: CANCELLED_AWAITING_REFUND→CANCELLED, RETURN_RECEIVED→REFUNDED |
 | GET | /admin/users | `q (email/first/last/full name), role, page, size` | Page<UserDto> |
 | GET | /admin/users/{id} | | UserDetailDto |
 | PATCH | /admin/users/{id}/contact | `{ email?, phone? }` | UserDto; 409 EMAIL_TAKEN |
@@ -112,7 +112,7 @@ Staff accounts are for ADMIN only: for others, `GET /admin/users` returns only c
 ## Manager+
 | Method | Path | Body / params | Returns |
 |---|---|---|---|
-| POST | /admin/products | `{ name, description, imageUrl? (https only), category, regularPrice, costPrice, stock, lowStockThreshold? }` | 201 AdminProductDto |
+| POST | /admin/products | `{ name, description, imageUrl? (https only), categories (1–10 names; unknown ones are created), regularPrice, costPrice, stock, lowStockThreshold? }` | 201 AdminProductDto |
 | PUT | /admin/products/{id} | same without `stock` | AdminProductDto |
 | PATCH | /admin/products/{id}/status | `{ status }` | AdminProductDto |
 | PATCH | /admin/products/{id}/price | `{ regularPrice }` | AdminProductDto |
@@ -153,3 +153,55 @@ An admin cannot change their own role or deactivate themselves (400 BAD_REQUEST)
 | PUT | /admin/settings/order-limits | OrderLimits | OrderLimits; 400 VALIDATION_FAILED outside 1–100000 |
 
 OrderLimits: `{ maxUnpaidPerEmail, maxUnpaidPerUser, maxUnpaidPerIp, maxReservedPiecesPerIp, maxReservedPiecesPerUser }`
+
+## Email confirmation, password reset and buyer cancellation
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | /auth/register | RegisterRequest | 201 `{ token, user, confirmationRequired }`; token and user are null while confirmation is required |
+| POST | /auth/confirm-email | `{ token }` | 204; 400 INVALID_LINK |
+| POST | /auth/resend-confirmation | `{ email }` | 204 always |
+| POST | /auth/forgot-password | `{ email }` | 204 always (mail goes to active customers only, and not within 3 days of a staff email change) |
+| POST | /auth/reset-password | `{ token, password }` | 204; 400 INVALID_LINK or WEAK_PASSWORD |
+| POST | /me/orders/{id}/cancel | – | OrderDto; 404 not yours; 409 INVALID_STATUS_TRANSITION once shipped |
+| POST | /orders/track/cancel | `{ number, email }` | TrackingDto; 404; 409 LOGIN_REQUIRED (account order) or INVALID_STATUS_TRANSITION |
+
+Login of an unconfirmed account is 403 EMAIL_NOT_CONFIRMED. Customer passwords need 8 characters only; staff need 12 with mixed characters.
+
+## Returns and the limit of addresses per IP
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | /me/orders/{id}/return | – | OrderDto (RETURN_CREATED); 404 not yours; 409 INVALID_STATUS_TRANSITION unless DELIVERED, or RETURN_PERIOD_OVER after 14 days |
+| POST | /orders/track/return | `{ number, email }` | TrackingDto; 404; 409 as above, or LOGIN_REQUIRED |
+
+OrderDto and TrackingDto have `returnUntil` (null unless DELIVERED). Buyer cancellation is refused once a tracking number is set.
+`POST /auth/register` and guest `POST /orders` answer 429 TOO_MANY_EMAILS for a 4th different address from one IP in 24 h.
+OrderLimits also has `maxEmailsPerIp` (default 3).
+
+For a signed-in caller, `POST /orders` ignores `contact.email` and uses the account's email.
+
+## Testing aid (dev profile only, `app.testing.order-steps`)
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | /testing | – | `{ orderSteps: boolean }` |
+| POST | /me/orders/{id}/test-advance | – | OrderDto, moved to its next step; 404 when off or not yours; 409 when there is no next step |
+| POST | /orders/track/test-advance | `{ number, email }` | TrackingDto; same, or 409 LOGIN_REQUIRED |
+
+Every change to SHIPPED (by staff or by this) emails the carrier and tracking number to the order's contact.
+
+## Categories (MANAGER+)
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | /admin/categories | – | `[{ id, name, productCount }]`, also those without a product |
+| POST | /admin/categories | `{ name }` | 201, the category; 409 CATEGORY_EXISTS |
+| PUT | /admin/categories/{id} | `{ name }` | the category; 404; 409 CATEGORY_EXISTS |
+| DELETE | /admin/categories/{id} | – | 204; 404; 409 CATEGORY_IN_USE while a product has it |
+
+Names are unique regardless of letter case. The shipping email holds the carrier and tracking number, never the order number.
+
+## Cart of an account (CUSTOMER+)
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | /me/cart | – | `[{ product: ProductDto, quantity }]`, without INACTIVE products |
+| PUT | /me/cart | `{ items: [{ productId, quantity (1–10) }] }`, at most 100 | 204; replaces the whole cart, unknown products are skipped |
+
+A guest's cart exists only in the browser (sessionStorage).

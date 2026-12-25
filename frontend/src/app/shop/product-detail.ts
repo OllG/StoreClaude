@@ -4,11 +4,11 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { CartService, maxQuantity } from '../core/cart.service';
 import { ProductDto } from '../core/models';
 import { ShopApi } from '../core/shop-api.service';
+import { AddedToCart } from '../shared/added-to-cart';
 import { ProductImage } from '../shared/product-image';
 import { StockBadge } from '../shared/stock-badge';
 
@@ -21,7 +21,7 @@ import { StockBadge } from '../shared/stock-badge';
         <div class="img"><app-product-image [src]="p.imageUrl" [alt]="p.name" /></div>
         <div>
           <h1 data-testid="product-name">{{ p.name }}</h1>
-          <div class="cat" data-testid="product-category">{{ p.category }}</div>
+          <div class="cat" data-testid="product-category">{{ p.categories.join(', ') }}</div>
           <p class="price">
             <span data-testid="product-price">{{ p.price | currency: 'PLN' : 'symbol' : '1.2-2' }}</span>
             @if (p.discount) {
@@ -30,7 +30,7 @@ import { StockBadge } from '../shared/stock-badge';
             }
           </p>
           <app-stock-badge [stock]="p.stock" [stockState]="p.stockState" />
-          <p data-testid="product-description">{{ p.description }}</p>
+          <p class="text" data-testid="product-description">{{ p.description }}</p>
           <div class="buy">
             <mat-form-field class="qty">
               <mat-label>Quantity</mat-label>
@@ -47,21 +47,25 @@ import { StockBadge } from '../shared/stock-badge';
     }
   `,
   styles: `
-    .wrap { display: grid; grid-template-columns: minmax(240px, 400px) 1fr; gap: 24px; }
-    .img { height: 320px; overflow: hidden; border-radius: 12px; }
+    .wrap { display: grid; grid-template-columns: minmax(15rem, 25rem) 1fr; gap: 1.5rem; }
+    .img { height: 20rem; overflow: hidden; border-radius: 0.75rem; }
     .cat { color: var(--mat-sys-outline); }
-    .price { font-size: 22px; font-weight: 500; }
-    .price s { color: var(--mat-sys-outline); font-size: 16px; margin-left: 8px; font-weight: 400; }
-    .sale { margin-left: 8px; background: #d1e7dd; color: #0f5132; border-radius: 10px; padding: 1px 8px; font-size: 12px; }
-    .buy { display: flex; gap: 12px; align-items: center; }
-    .qty { width: 110px; }
-    @media (max-width: 700px) { .wrap { grid-template-columns: 1fr; } }
+    .price { font-size: 1.375rem; font-weight: 500; }
+    .price s { color: var(--mat-sys-outline); font-size: 1rem; margin-left: 0.5rem; font-weight: 400; }
+    .sale { margin-left: 0.5rem; background: #d1e7dd; color: #0f5132; border-radius: 0.625rem; padding: 0.0625rem 0.5rem; font-size: 0.75rem; }
+    .text { max-width: 45rem; }
+    .buy { display: flex; gap: 0.75rem; align-items: center; }
+    .qty { width: 6.875rem; }
+    @media (max-width: 700px) {
+      .wrap { grid-template-columns: minmax(0, 1fr); gap: 8px; } .img { height: 240px; }
+      .buy button { flex: 1; height: 56px; border-radius: 28px; }
+    }
   `,
 })
 export class ProductDetail {
   private readonly api = inject(ShopApi);
   private readonly cart = inject(CartService);
-  private readonly snack = inject(MatSnackBar);
+  private readonly added = inject(AddedToCart);
   readonly id = input.required<string>();
   protected readonly product = signal<ProductDto | null>(null);
   protected readonly notFound = signal(false);
@@ -86,6 +90,6 @@ export class ProductDetail {
   protected add(p: ProductDto): void {
     if (p.stock <= 0) return;
     const inCart = this.cart.add(p, this.qty());
-    this.snack.open(`${p.name} in cart: ${inCart}`, undefined, { duration: 1500 });
+    this.added.ask(p.name, inCart);
   }
 }

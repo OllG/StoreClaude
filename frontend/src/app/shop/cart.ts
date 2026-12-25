@@ -13,7 +13,9 @@ import { ProductImage } from '../shared/product-image';
   imports: [CurrencyPipe, FormsModule, MatButtonModule, MatIconModule, RouterLink, ProductImage],
   template: `
     <h1>Your cart</h1>
-    @if (cart.items().length === 0) {
+    @if (cart.loading()) {
+      <p>Loading your cart…</p>
+    } @else if (cart.items().length === 0) {
       <p data-testid="cart-empty">Your cart is empty. <a routerLink="/products">Browse products</a></p>
     } @else {
       <table class="tbl" data-testid="cart-table">
@@ -39,12 +41,22 @@ import { ProductImage } from '../shared/product-image';
     }
   `,
   styles: `
-    .tbl { border-collapse: collapse; width: 100%; }
-    .tbl td { padding: 8px; border-bottom: 1px solid var(--mat-sys-outline-variant); vertical-align: middle; }
-    .thumb { width: 64px; height: 64px; }
-    .thumb app-product-image { height: 64px; }
-    .q { width: 64px; }
-    .total { font-size: 18px; }
+    .tbl { border-collapse: collapse; width: 100%; max-width: 75rem; }
+    .tbl td { padding: 0.5rem; border-bottom: 1px solid var(--mat-sys-outline-variant); vertical-align: middle; }
+    .thumb { width: 4rem; height: 4rem; }
+    .thumb app-product-image { height: 4rem; }
+    .q { font-size: 0.83333rem; width: 4rem; }
+    .total { font-size: 1.125rem; }
+    @media (max-width: 600px) {
+      .tbl, .tbl tbody { display: block; }
+      .tbl tr { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--mat-sys-outline-variant); }
+      .tbl td { padding: 0; border: 0; }
+      .tbl td:nth-child(1) { grid-area: 1 / 1 / 4 / 2; width: 72px; align-self: start; }
+      .tbl td:nth-child(2) { grid-area: 1 / 2; } .tbl td:nth-child(6) { grid-area: 1 / 3; justify-self: end; }
+      .tbl td:nth-child(3) { grid-area: 2 / 2; color: var(--mat-sys-on-surface-variant); }
+      .tbl td:nth-child(4) { grid-area: 3 / 2; } .tbl td:nth-child(5) { grid-area: 3 / 3; font-weight: 500; }
+      .q { box-sizing: border-box; height: 40px; margin-right: 8px; font-size: 16px; }
+    }
   `,
 })
 export class CartPage {

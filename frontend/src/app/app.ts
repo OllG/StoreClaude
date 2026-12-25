@@ -1,3 +1,4 @@
+import { CurrencyPipe } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatBadgeModule } from '@angular/material/badge';
@@ -10,7 +11,7 @@ import { AuthService } from './core/auth.service';
 import { CartService } from './core/cart.service';
 
 @Component({
-  imports: [RouterOutlet, RouterLink, FormsModule, MatToolbarModule, MatButtonModule, MatIconModule, MatBadgeModule, MatMenuModule],
+  imports: [CurrencyPipe, RouterOutlet, RouterLink, FormsModule, MatToolbarModule, MatButtonModule, MatIconModule, MatBadgeModule, MatMenuModule],
   selector: 'app-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',

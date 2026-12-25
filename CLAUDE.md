@@ -82,12 +82,14 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
 
 ## Layout
     docker-compose.yml  .env.example  README.md
-    backend/   com.store.{auth,user,product,discount,order,stats,common,seed}
+    backend/   com.store.{auth,user,product,cart,discount,order,stats,common,seed}
     frontend/  src/app/{core,shop,admin}
 
 ## Roles (hierarchy ADMIN > MANAGER > EMPLOYEE > CUSTOMER; each higher role inherits the rights below it)
 - **Guest**: browse, buy without an account, track an order with its order number and email (the answer contains no personal data).
 - **CUSTOMER**: everything a guest can do, plus a profile, saved addresses, order history and "Confirm delivery".
+- Buyers (customers in "My orders", guests on the tracking page) can cancel their own order until it has a tracking number or is shipped; rule 5a paths apply.
+- Buyers can return a DELIVERED order within 14 days of delivery (whole order). The store makes a return tracking number (`RET-…`, not registered with a carrier) and the order goes RETURN_CREATED → RETURN_IN_TRANSIT (shown as "Return shipped", set by an employee) → RETURN_RECEIVED (inspected, restocked) → REFUNDED (shown as "Refund sent").
 - **EMPLOYEE**:
   - See orders and customer info.
   - Change an order's status, add a carrier and tracking number.
@@ -96,7 +98,7 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
   - Correct a customer's email, phone or addresses.
   - Correct the contact details of an order that has not been shipped yet.
 - **MANAGER**:
-  - Add products.
+  - Add products, and new categories (a product has one or more).
   - Deactivate a product, or phase it out.
   - Change regular prices.
   - Set temporary discounts.
@@ -104,7 +106,8 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
 - **ADMIN**: everything above, plus create employee accounts and assign roles, activate or deactivate accounts, reset passwords, and change the unpaid-order limits. Only an ADMIN can see or edit staff accounts.
 
 Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` on endpoints. Passwords use BCrypt.
-- New passwords: at least 8 characters for customers and 12 for staff, with a lowercase letter, a capital letter and a digit, at most 72 bytes (`PasswordPolicy`). The seeder bypasses the rules.
+- New passwords: at least 8 characters for customers and 12 for staff, at most 72 bytes (`PasswordPolicy`). Only staff also need a lowercase letter, a capital letter and a digit. The seeder bypasses the rules.
+- A self-registered customer must confirm the email through an emailed link before logging in (confirmed at once when no mail account is set). Customers can reset a forgotten password by email; staff passwords are reset by an ADMIN only. Links are single-use, stored hashed (`email_tokens`), valid 24 h (confirm) or 1 h (reset). No reset link for 3 days after staff change the email, at most 10 emails a day to one address, and an unconfirmed user cannot be promoted to staff.
 - A password chosen by an admin, or kept from before a promotion to staff, must be changed first (`must_change_password`).
 - The JWT carries `token_version`; changing or resetting a password and deactivating an account end all sessions. Tokens last 24 h (customers) or 8 h (staff).
 - `LoginThrottle` slows down password guessing (in memory, so one backend instance).
@@ -126,7 +129,7 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
    - SHIPPED requires a `tracking_number`. It is added after the shipment has been created with the delivery company.
    - DELIVERED is set by an employee, or by the customer with "Confirm delivery".
    - Every change, including each cancellation step, is written to `order_status_history`, together with the employee who made it.
-   - **Finished** orders are those with status DELIVERED or CANCELLED. All other statuses are active, and the UI groups orders this way.
+   - **Finished** orders are those with status DELIVERED, CANCELLED or REFUNDED. All other statuses are active, and the UI groups orders this way.
 
 5a. **Cancellation (Employee+).** It needs a cancellation reason. Which path it takes depends on how far the order has gone:
    - **Not paid yet** (AWAITING_PAYMENT): the order moves straight to CANCELLED, which is finished. The stock is returned atomically right away. `UnpaidOrderExpiryJob` does the same without an employee when `payment_due_at` has passed.
@@ -137,12 +140,13 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
      1. The order moves to RETURN_IN_TRANSIT. The employee enters a `return_tracking_number` so the return can be followed back to the store. Stock is **not** returned yet.
      2. When the parcel arrives, an employee records "Received & inspected" with a restockable quantity per order item (default: the full quantity; damaged items can be left out). Only that quantity is added back to stock, atomically, and the inspection is logged.
      3. The order moves to CANCELLED_AWAITING_REFUND. The employee sends the refund and confirms it with "Refund sent", and the order moves to CANCELLED.
-   - DELIVERED orders cannot be cancelled. Returns after delivery are out of scope for now.
+   - DELIVERED orders cannot be cancelled by staff; only the buyer can start a return (within 14 days).
    - Stock is returned exactly once per order. Guard this with the status transition, so a repeated click cannot add the stock twice.
 
 6. **Payment and refunds are manual.** There is no payment gateway.
    - Only fast payment is offered; an unpaid order is cancelled automatically after 24 h. (`BANK_TRANSFER` remains only on old orders.)
    - Order limits: 10 pieces per product, 50 per order. Unpaid orders: guests 2 per email and 2 per IP address; a registered account 2 (so one person can have 4: 2 on the account and 2 as a guest). 20 reserved pieces per registered account, and 50 per IP address, guest and account orders together (an IPv6 /64 is one address). An ADMIN can change these five (`order_limits`).
+   - One IP address can register or order as a guest with at most 3 different email addresses in 24 h (`ip_emails`; 429 `TOO_MANY_EMAILS`; an ADMIN can change it).
    - An email that belongs to an account can be used only by that account, at checkout and in order contact corrections (409 `EMAIL_TAKEN`).
    - An employee confirms payment, which sets `paid_at` and moves the order from AWAITING_PAYMENT to IN_REALIZATION.
    - An employee confirms a refund, which sets `refund_amount` (defaults to the order total), `refund_reference` and `refunded_at`.
@@ -151,7 +155,7 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
    - Products with an active discount.
    - Most popular products: the sum of quantities in non-cancelled orders over the last 30 days, top 8.
 9. **Stats.**
-   - Exclude orders with any cancellation status: CANCELLED_AWAITING_REFUND, RETURN_IN_TRANSIT and CANCELLED.
+   - Exclude orders with any cancellation status: CANCELLED_AWAITING_REFUND and CANCELLED, or any return status: RETURN_CREATED, RETURN_IN_TRANSIT, RETURN_RECEIVED and REFUNDED.
    - Buckets come from Postgres `date_trunc` (DAY, WEEK or MONTH).
    - Revenue = the sum of order totals.
    - Income = revenue − the sum of `unit_cost × qty`.
@@ -159,13 +163,17 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
     - Methods: COURIER, PARCEL_LOCKER, STORE_PICKUP.
     - When a logged-in customer places an order, store the method as `preferred_shipment_method`. For a locker, also store `last_parcel_locker_code` (free text, no carrier API).
     - Checkout prefills the method, the locker and the default address.
-11. **Order confirmation email** (Gmail SMTP, account in the git-ignored `mail.env`): sent after commit, only for orders placed on the site, and containing nothing the customer typed. Off while `MAIL_USERNAME` is empty; a failure never affects the order.
+11. **Emails** (Gmail SMTP, account in the git-ignored `mail.env`): a confirmation after a self-registration and after every order placed on the site, and, when an order is shipped, the delivery company's tracking number (without the order number); sent after commit (never to `@example.com` or `@example.pl`) and containing nothing the customer typed. Off while `MAIL_USERNAME` is empty; a failure never affects the order.
 12. Orders store a **snapshot of the shipping address and contact details**, so later edits to an address do not change past orders.
+13. **Testing aid** (`app.testing.order-steps`, on only in the `dev` profile): buyers advance their own order (paid → shipped with a `TEST-` tracking number → delivered) and their return (shipped → received → refund sent) without payment or staff. Never turn it on for a real shop.
 
 ## Data model (Flyway, `backend/src/main/resources/db/migration`)
-- `users`: email (unique, used as the login), password_hash, first_name, last_name, phone, role, active, preferred_shipment_method, last_parcel_locker_code, must_change_password, token_version
+- `users`: email (unique, used as the login), password_hash, first_name, last_name, phone, role, active, preferred_shipment_method, last_parcel_locker_code, must_change_password, token_version, email_verified
+- `email_tokens`: user_id, purpose, token_hash, created_at, expires_at
 - `addresses`: user_id, label, street, city, postal_code, country, is_default. There can be several per user.
-- `products`: name, description, image_url, category, regular_price, cost_price, stock, low_stock_threshold, status, auto_deactivated, sold_count, version
+- `categories`: name (unique, any case); `product_categories`: a product has one or more
+- `products`: name, description, image_url, regular_price, cost_price, stock, low_stock_threshold, status, auto_deactivated, sold_count, version
+- `cart_items`: user_id, product_id, quantity, position
 - `discounts`: product_id, percent or price, starts_at, ends_at, created_by
 - `orders`:
   - order_number, user_id (null for a guest order)
@@ -174,7 +182,8 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
   - status, total_amount, total_cost, payment_method, payment_due_at, client_ip (only while unpaid), timestamps
   - paid_at, cancellation_reason, cancelled_at, return_tracking_number, return_received_at, refund_amount, refund_reference, refunded_at
 - `order_items` (with `returned_quantity`, `restocked_quantity`), `order_status_history`, `stock_deliveries` (restock log, including restocks from returns)
-- `order_limits`: one row, max_unpaid_per_email, max_unpaid_per_user, max_unpaid_per_ip, max_reserved_pieces_per_ip, max_reserved_pieces_per_user
+- `order_limits`: one row, max_unpaid_per_email, max_unpaid_per_user, max_unpaid_per_ip, max_reserved_pieces_per_ip, max_reserved_pieces_per_user, max_emails_per_ip
+- `ip_emails`: ip, email, used_at (last 24 h only)
 - `audit_log`: actor, action, target, details
 
 ## API (`/api`)
@@ -183,10 +192,10 @@ Exact request/response shapes, error codes and enums: **`docs/api-contract.md`**
 - Public:
   - `GET /products`, `GET /products/{id}`, `GET /home`
   - `POST /orders`, `POST /orders/track` (number and email in the body)
-  - `POST /auth/register` (first and last name, email, phone, password), `POST /auth/login`
+  - `POST /auth/register` (first and last name, email, phone, password), `POST /auth/login`, `POST /auth/{confirm-email,resend-confirmation,forgot-password,reset-password}`, `POST /orders/track/cancel`, `POST /orders/track/return`
 - Customer:
-  - `GET/PUT /me`, `PUT /me/password`, CRUD on `/me/addresses`
-  - `GET /me/orders`, `POST /me/orders/{id}/confirm-delivery`
+  - `GET/PUT /me`, `GET/PUT /me/cart`, `PUT /me/password`, CRUD on `/me/addresses`
+  - `GET /me/orders`, `POST /me/orders/{id}/cancel`, `POST /me/orders/{id}/return`, `POST /me/orders/{id}/confirm-delivery`
 - Employee+:
   - `GET /admin/orders`
   - `PATCH /admin/orders/{id}/status`, `PATCH /admin/orders/{id}/shipment`, `PATCH /admin/orders/{id}/contact`
@@ -200,7 +209,7 @@ Exact request/response shapes, error codes and enums: **`docs/api-contract.md`**
 - Manager+:
   - `POST/PUT /admin/products`
   - `PATCH /admin/products/{id}/status`, `PATCH /admin/products/{id}/price`
-  - CRUD on `/admin/discounts`
+  - CRUD on `/admin/discounts` and `/admin/categories`
   - `GET /admin/stats?granularity=DAY|WEEK|MONTH&from&to`
 - Admin: `POST /admin/employees`, `PATCH /admin/users/{id}/role`, `PATCH /admin/users/{id}/active`, `POST /admin/users/{id}/reset-password`, `GET/PUT /admin/settings/order-limits`
 
@@ -235,14 +244,18 @@ Keep the README table and the seeder in sync whenever seed data changes.
 - Order dates spread over the last ~60 days, with a matching status history, so the charts have data.
 
 ## Frontend
+- Sizes in styles are in rem, so they grow with the root font size on windows wider than 1920 px (up to 24 px at 4K); px only for borders, media queries and phone rules. Material's px boxes are matched in `_large-screens.scss`. Checked by `e2e/tests/desktop.spec.ts`.
+- Phones: every page must fit 360 px (`e2e/tests/phone.spec.ts`). Staff tables turn into cards there, so give each new `adm-table` cell a `data-label`; the staff menu is behind a "Menu" button.
+- Footer on every page: contact email `store@test.com` and the "Track order" link.
 - `core/`: auth service (signals), JWT interceptor, error interceptor that shows a snackbar, role guard.
 - `shop/` pages:
   - home, product list and detail
-  - cart (kept in localStorage), checkout, order tracking
+  - cart (an account's cart is stored on the server; a guest's only in sessionStorage, and is added to the account at login; empty after logout), checkout, order tracking
+  - the products page has a clickable category list on the left (a sideways-scrolling row on phones)
   - login and register, account (profile, addresses, shipment preference), my orders
 - `admin/` (lazy loaded; the menu depends on the role):
   - Employee: orders (filter: active, finished or cancellation in progress), order detail with buttons that depend on the status (mark paid, cancel, return tracking, receive & inspect, refund sent), customers, restock.
-  - Manager: products, discounts, stats dashboard.
+  - Manager: products, categories (add, rename, delete when unused), discounts, stats dashboard.
   - Admin: users and roles, order limits.
 
 ## Implementation order

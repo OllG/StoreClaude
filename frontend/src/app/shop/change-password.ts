@@ -30,7 +30,7 @@ import { apiError } from '../shared/util';
       <button mat-flat-button type="submit" [disabled]="form.invalid || busy()" data-testid="password-submit">Change password</button>
     </form>
   `,
-  styles: `.form { display: flex; flex-direction: column; max-width: 400px; } .error { color: var(--mat-sys-error); } .hint { margin: 0 0 12px; font-size: 13px; }`,
+  styles: `.form { display: flex; flex-direction: column; max-width: 25rem; } .error { color: var(--mat-sys-error); } .hint { margin: 0 0 0.75rem; font-size: 0.8125rem; }`,
 })
 export class ChangePassword {
   protected readonly auth = inject(AuthService);

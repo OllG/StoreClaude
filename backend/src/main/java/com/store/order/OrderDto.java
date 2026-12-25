@@ -12,7 +12,7 @@ public record OrderDto(Long id, String orderNumber, OrderStatus status, OrderGro
                        String parcelLockerCode, String carrier, String trackingNumber, List<OrderItemDto> items,
                        BigDecimal totalAmount, PaymentMethod paymentMethod, Instant paymentDueAt, Instant paidAt, String cancellationReason, Instant cancelledAt,
                        String returnTrackingNumber, Instant returnReceivedAt, BigDecimal refundAmount,
-                       String refundReference, Instant refundedAt, List<HistoryDto> history) {
+                       String refundReference, Instant refundedAt, Instant returnUntil, List<HistoryDto> history) {
 
     /** Needs an open transaction (touches lazy associations). showActors=false hides staff names and notes in history. */
     public static OrderDto from(Order o, boolean showActors) {
@@ -26,7 +26,7 @@ public record OrderDto(Long id, String orderNumber, OrderStatus status, OrderGro
                 o.getItems().stream().map(OrderItemDto::from).toList(), o.getTotalAmount(),
                 o.getPaymentMethod(), o.getPaymentDueAt(), o.getPaidAt(),
                 o.getCancellationReason(), o.getCancelledAt(), o.getReturnTrackingNumber(), o.getReturnReceivedAt(),
-                o.getRefundAmount(), o.getRefundReference(), o.getRefundedAt(),
+                o.getRefundAmount(), o.getRefundReference(), o.getRefundedAt(), o.returnDeadline(),
                 o.getHistory().stream().map(h -> HistoryDto.from(h, showActors)).toList());
     }
 }

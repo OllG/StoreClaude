@@ -58,11 +58,10 @@ class AccountSecurityTest extends AbstractOrderTest {
 
     @Test
     void customerPasswordRules() throws Exception {
-        for (String weak : List.of("Short1a", "alllower1", "ALLUPPER1", "NoDigitsHere", "Aa1" + "x".repeat(70),
-                "Aa1" + "ż".repeat(35))) {
+        for (String weak : List.of("Short1a", "Aa1" + "x".repeat(70), "Aa1" + "ż".repeat(35))) {
             assertError(register(weak, 400), "WEAK_PASSWORD");
         }
-        register("Eight1ch", 201);
+        register("alllowercase", 201); // mixed characters are required of staff only
         register("Aa1" + "x".repeat(69), 201);
     }
 
@@ -72,6 +71,7 @@ class AccountSecurityTest extends AbstractOrderTest {
         String body = "{\"firstName\":\"N\",\"lastName\":\"S\",\"email\":\"%s\",\"password\":\"%s\",\"role\":\"EMPLOYEE\"}";
         String email = unique("staff") + "@test.local";
         assertError(call(post("/api/admin/employees"), admin, body.formatted(email, "Eleven-ch1x"), 400), "WEAK_PASSWORD");
+        assertError(call(post("/api/admin/employees"), admin, body.formatted(email, "twelve-lowercase"), 400), "WEAK_PASSWORD");
         call(post("/api/admin/employees"), admin, body.formatted(email, "Twelve-chr1x"), 201);
     }
 
@@ -308,9 +308,9 @@ class AccountSecurityTest extends AbstractOrderTest {
         assertThat(lastDetails("ORDER", orderId)).contains(oldStreet, " -> ", "Elsewhere 9", "moved@test.local");
 
         call(put("/api/admin/products/" + p.getId()), bearer(Role.MANAGER), ("{\"name\":\"%s\",\"description\":\"Fresh\","
-                + "\"imageUrl\":\"\",\"category\":\"other\",\"regularPrice\":10,\"costPrice\":1,\"lowStockThreshold\":5}")
+                + "\"imageUrl\":\"\",\"categories\":[\"other\"],\"regularPrice\":10,\"costPrice\":1,\"lowStockThreshold\":5}")
                 .formatted(p.getName()), 200);
-        assertThat(lastDetails("PRODUCT", p.getId())).contains("category: test -> other", "-> Fresh")
+        assertThat(lastDetails("PRODUCT", p.getId())).contains("categories:  -> other", "-> Fresh")
                 .doesNotContain("price:");
     }
 

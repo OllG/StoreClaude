@@ -6,6 +6,7 @@ import {
   AddressInput,
   AddressRequest,
   AdminProductDto,
+  CategoryDto,
   ContactDto,
   DiscountDto,
   DiscountRequest,
@@ -112,6 +113,18 @@ export class AdminApi {
   }
 
   // Products
+  categories() {
+    return this.http.get<CategoryDto[]>(this.u('/categories'));
+  }
+  createCategory(name: string) {
+    return this.http.post<CategoryDto>(this.u('/categories'), { name });
+  }
+  renameCategory(id: number, name: string) {
+    return this.http.put<CategoryDto>(this.u(`/categories/${id}`), { name });
+  }
+  deleteCategory(id: number) {
+    return this.http.delete<void>(this.u(`/categories/${id}`));
+  }
   products(q: { q?: string; status?: ProductStatus | ''; page?: number; size?: number }) {
     return this.http.get<Page<AdminProductDto>>(this.u('/products'), { params: toParams(q) });
   }

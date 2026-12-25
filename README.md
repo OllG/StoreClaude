@@ -14,6 +14,9 @@ Spring Boot API with PostgreSQL, and an Angular single-page app served by nginx,
 - **Order tracking:** by a random order number and the email. It shows no name, address or phone.
 - **Payment deadline:** unpaid orders are cancelled and their stock returned after 24 hours. There is no payment gateway; staff confirm payments by hand.
 - **Unpaid-order limits:** guests can have 2 per email and 2 per IP address, a registered account 2 orders with 20 reserved pieces, and one IP address can hold 50 reserved pieces in total; an admin can change these under "Order limits". Everyone behind one address shares its limits, including all browsers on the machine running Docker.
+- **Testing aid (dev profile only):** buyers can push their own order to paid, shipped and received, and a return to shipped, received and refunded, with a button marked TESTING. Do not put a dev-profile site online.
+- **Returns:** buyers can return a delivered order within 14 days and get a return tracking number.
+- **Email addresses per IP:** 3 different ones in 24 hours for registering and guest orders (changeable under "Order limits").
 - **Account emails:** an email that belongs to an account can only be used by that account.
 - **Customer account:** profile, addresses, order history, and "Confirm delivery".
 - **Staff panel:** orders, payments, shipping, cancellations, returns, refunds, customers, restocking, products, discounts, stats charts (orders, revenue and income by day, week or month), and user and role management.
@@ -94,15 +97,20 @@ stateDiagram-v2
     SHIPPED --> RETURN_IN_TRANSIT: cancel (return tracking number)
     RETURN_IN_TRANSIT --> CANCELLED_AWAITING_REFUND: return received (partial restock)
     CANCELLED_AWAITING_REFUND --> CANCELLED: refund sent
+    DELIVERED --> RETURN_CREATED: buyer returns within 14 days
+    RETURN_CREATED --> RETURN_IN_TRANSIT: return shipped
+    RETURN_IN_TRANSIT --> RETURN_RECEIVED: return received (partial restock)
+    RETURN_RECEIVED --> REFUNDED: refund sent
     DELIVERED --> [*]
+    REFUNDED --> [*]
     CANCELLED --> [*]
 ```
 
-- **Finished** orders are DELIVERED or CANCELLED. All other statuses are active or cancelling.
+- **Finished** orders are DELIVERED, CANCELLED or REFUNDED. All other statuses are active or cancelling.
 - **Unpaid cancel:** the order goes straight to CANCELLED and the stock is returned.
 - **Paid, not shipped, cancel:** stock is returned at once. The employee sends the refund and records "Refund sent" (amount and reference), which moves the order to CANCELLED.
 - **Shipped cancel:** the order goes to RETURN_IN_TRANSIT and the stock is not returned yet. When the parcel arrives, the employee records the restockable quantity per item. Only that quantity goes back to stock. Then the refund is recorded as above.
-- Delivered orders cannot be cancelled. Stock is returned exactly once per order.
+- Delivered orders cannot be cancelled by staff; the buyer can return them. An order that was delivered goes through RETURN_RECEIVED and ends as REFUNDED, a cancelled shipment ends as CANCELLED. Stock is returned exactly once per order.
 
 ## Mock data
 
@@ -156,15 +164,15 @@ Products (16, prices in PLN):
 
 The seed data and `DataSeeder.java` must stay in sync. When you change seed accounts, orders or products, update this section and `docs/seed-data.md` too.
 
-## Order confirmation emails
+## Emails
 
-Every order placed on the site can be confirmed by email. It is off until a mail account is set.
+A new account is confirmed through an emailed link, every order placed on the site is confirmed by email, and customers can reset a forgotten password by email. Without a mail account, accounts work at once and no reset link can be sent. It is off until a mail account is set.
 
 1. Turn on 2-step verification for the Google account, then create an app password (Google account > Security).
 2. Copy `mail.env.example` to `mail.env` (git ignores it) and fill in `MAIL_USERNAME` and `MAIL_PASSWORD`, then run `chmod 600 mail.env`.
 3. Run `docker compose up -d --build`.
 
-A failed email never blocks an order; `docker compose logs backend` shows `Could not send the confirmation`. There is no retry. Guest addresses are not verified, so a message can reach someone who did not order, and Gmail limits how many a personal account may send per day. Another mail server can be set with `MAIL_HOST` and `MAIL_PORT`.
+A failed email never blocks an order; `docker compose logs backend` shows `Could not send the ...`. There is no retry. Guest addresses are not verified, so a message can reach someone who did not order, and Gmail limits how many a personal account may send per day. Another mail server can be set with `MAIL_HOST` and `MAIL_PORT`.
 
 ## Running the tests
 

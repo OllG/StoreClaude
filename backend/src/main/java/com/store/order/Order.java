@@ -4,6 +4,7 @@ import com.store.user.ShipmentMethod;
 import com.store.user.User;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -109,6 +110,23 @@ public class Order {
     public void addItem(OrderItem item) {
         item.setOrder(this);
         items.add(item);
+    }
+
+    /** True when the buyer had already received it, so a parcel on its way back is a return, not a cancellation. */
+    public boolean wasDelivered() {
+        return history.stream().anyMatch(h -> h.getStatus() == OrderStatus.DELIVERED);
+    }
+
+    /** How long after delivery the buyer can start a return. */
+    public static final Duration RETURN_PERIOD = Duration.ofDays(14);
+
+    /** Until when this order can be returned; null unless it is delivered. */
+    public Instant returnDeadline() {
+        if (status != OrderStatus.DELIVERED) {
+            return null;
+        }
+        return history.stream().filter(h -> h.getStatus() == OrderStatus.DELIVERED).map(OrderStatusHistory::getChangedAt)
+                .min(Instant::compareTo).map(t -> t.plus(RETURN_PERIOD)).orElse(null);
     }
 
     public void addHistory(OrderStatusHistory entry) {

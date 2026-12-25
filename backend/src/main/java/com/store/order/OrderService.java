@@ -6,6 +6,7 @@ import com.store.common.ClientIp;
 import com.store.common.BadRequestException;
 import com.store.common.ConflictException;
 import com.store.common.ContactDto;
+import com.store.common.EmailsPerIp;
 import com.store.common.NotFoundException;
 import com.store.product.Product;
 import com.store.product.ProductDto;
@@ -21,6 +22,7 @@ import com.store.user.UserRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -53,6 +55,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
 
     static final int MAX_PER_PRODUCT = 10;
+    private static final String RETURN_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
     static final int MAX_UNITS_PER_ORDER = 50;
 
     private final OrderRepository orders;
@@ -67,10 +70,13 @@ public class OrderService {
     private final AuditService audit;
     private final OrderLimitsService limits;
     private final ApplicationEventPublisher events;
+    private final EmailsPerIp emailsPerIp;
+    private final SecureRandom random = new SecureRandom();
 
     public OrderService(OrderRepository orders, ProductRepository products, ProductService productService,
                         StockDeliveryRepository deliveries, UserRepository users, EntityManager em, Clock clock,
-                        OrderProperties properties, OrderNumberGenerator numbers, AuditService audit, OrderLimitsService limits, ApplicationEventPublisher events) {
+                        OrderProperties properties, OrderNumberGenerator numbers, AuditService audit, OrderLimitsService limits, ApplicationEventPublisher events, EmailsPerIp emailsPerIp) {
+        this.emailsPerIp = emailsPerIp;
         this.orders = orders;
         this.products = products;
         this.productService = productService;
@@ -106,9 +112,14 @@ public class OrderService {
         if (wanted.values().stream().mapToInt(Integer::intValue).sum() > MAX_UNITS_PER_ORDER) {
             throw new BadRequestException("You can order at most " + MAX_UNITS_PER_ORDER + " pieces in one order");
         }
-        String email = req.contact().email().trim().toLowerCase(Locale.ROOT);
+        // a signed-in buyer orders with the account's email; the one sent by the client is ignored
+        User user = userId == null ? null : users.findById(userId).orElse(null);
+        String email = (user != null ? user.getEmail() : req.contact().email().trim()).toLowerCase(Locale.ROOT);
         requireEmailNotOfAnotherAccount(email, userId);
         String network = ip == null ? null : ClientIp.network(ip);
+        if (ip != null && userId == null) {
+            emailsPerIp.use(ip, email);
+        }
         requireWithinUnpaidLimits(userId, email, network, wanted.values().stream().mapToInt(Integer::intValue).sum());
         Map<Long, Product> byId = new HashMap<>();
         products.findAllById(wanted.keySet()).forEach(p -> byId.put(p.getId(), p));
@@ -128,7 +139,6 @@ public class OrderService {
         }
 
         Instant now = clock.instant();
-        User user = userId == null ? null : users.findById(userId).orElse(null);
         Order order = new Order();
         order.setUser(user);
         ContactDto c = req.contact();
@@ -259,6 +269,7 @@ public class OrderService {
             case IN_REALIZATION -> target == OrderStatus.AWAITING_COURIER;
             case AWAITING_COURIER -> target == OrderStatus.SHIPPED;
             case SHIPPED -> target == OrderStatus.DELIVERED;
+            case RETURN_CREATED -> target == OrderStatus.RETURN_IN_TRANSIT;
             default -> false;
         };
         if (!allowed) {
@@ -334,6 +345,139 @@ public class OrderService {
         return view(o);
     }
 
+    /** The buyer cancels their own order; someone else's looks like 404. */
+    public OrderDto cancelOwn(long userId, long id) {
+        Order o = lock(id);
+        if (o.getUser() == null || !o.getUser().getId().equals(userId)) {
+            throw new NotFoundException("Order not found");
+        }
+        cancelByBuyer(o, userId);
+        return OrderDto.from(o, false);
+    }
+
+    /** A guest proves the order is theirs the same way as for tracking. Orders of an account need a login. */
+    public TrackingDto cancelAsGuest(String number, String email) {
+        Order o = orders.findIdByNumberAndEmail(number.trim().toUpperCase(Locale.ROOT), email.trim())
+                .map(this::lock)
+                .orElseThrow(() -> new NotFoundException("Order not found"));
+        if (o.getUser() != null) {
+            throw new ConflictException("LOGIN_REQUIRED", "This order belongs to an account; log in to cancel it");
+        }
+        cancelByBuyer(o, null);
+        return TrackingDto.from(o);
+    }
+
+    /** The buyer returns their own delivered order. */
+    public OrderDto returnOwn(long userId, long id) {
+        Order o = lock(id);
+        if (o.getUser() == null || !o.getUser().getId().equals(userId)) {
+            throw new NotFoundException("Order not found");
+        }
+        startReturn(o, userId);
+        return OrderDto.from(o, false);
+    }
+
+    public TrackingDto returnAsGuest(String number, String email) {
+        Order o = orders.findIdByNumberAndEmail(number.trim().toUpperCase(Locale.ROOT), email.trim())
+                .map(this::lock)
+                .orElseThrow(() -> new NotFoundException("Order not found"));
+        if (o.getUser() != null) {
+            throw new ConflictException("LOGIN_REQUIRED", "This order belongs to an account; log in to return it");
+        }
+        startReturn(o, null);
+        return TrackingDto.from(o);
+    }
+
+    /**
+     * DELIVERED -> RETURN_CREATED with a new return tracking number, within 14 days of delivery. From there the
+     * steps are those of a cancelled shipped order: received and inspected, then refunded.
+     */
+    private void startReturn(Order o, Long actorId) {
+        requireStatus(o, OrderStatus.RETURN_CREATED, OrderStatus.DELIVERED);
+        if (o.returnDeadline() == null || clock.instant().isAfter(o.returnDeadline())) {
+            throw new ConflictException("RETURN_PERIOD_OVER", "The " + Order.RETURN_PERIOD.toDays()
+                    + " days for returning this order are over; please contact the store");
+        }
+        // the shop's own reference: there is no carrier integration
+        o.setReturnTrackingNumber(randomNumber("RET-"));
+        o.setCancellationReason("Returned by the customer");
+        o.setCancelledAt(clock.instant());
+        move(o, OrderStatus.RETURN_CREATED, actorId, "Returned by the customer"); // stock comes back after inspection
+    }
+
+    /** TESTING ONLY, see {@link TestStepController}. */
+    public OrderDto testAdvanceOwn(long userId, long id) {
+        Order o = lock(id);
+        if (o.getUser() == null || !o.getUser().getId().equals(userId)) {
+            throw new NotFoundException("Order not found");
+        }
+        testAdvance(o, userId);
+        return OrderDto.from(o, false);
+    }
+
+    /** TESTING ONLY, see {@link TestStepController}. */
+    public TrackingDto testAdvanceAsGuest(String number, String email) {
+        Order o = orders.findIdByNumberAndEmail(number.trim().toUpperCase(Locale.ROOT), email.trim())
+                .map(this::lock)
+                .orElseThrow(() -> new NotFoundException("Order not found"));
+        if (o.getUser() != null) {
+            throw new ConflictException("LOGIN_REQUIRED", "This order belongs to an account; log in to change it");
+        }
+        testAdvance(o, null);
+        return TrackingDto.from(o);
+    }
+
+    /**
+     * Awaiting payment -> paid -> shipped (with a made-up tracking number) -> delivered. A return: created -> shipped
+     * -> received (everything back in stock) -> refund sent (the full amount).
+     */
+    private void testAdvance(Order o, Long actorId) {
+        switch (o.getStatus()) {
+            case AWAITING_PAYMENT -> {
+                o.setPaidAt(clock.instant());
+                move(o, OrderStatus.IN_REALIZATION, actorId, "TEST: payment confirmed");
+            }
+            case IN_REALIZATION, AWAITING_COURIER -> {
+                if (o.getStatus() == OrderStatus.IN_REALIZATION) {
+                    move(o, OrderStatus.AWAITING_COURIER, actorId, "TEST: packed");
+                }
+                if (blankToNull(o.getTrackingNumber()) == null) {
+                    o.setCarrier("Test carrier");
+                    o.setTrackingNumber(randomNumber("TEST-"));
+                }
+                move(o, OrderStatus.SHIPPED, actorId, "TEST: shipped");
+            }
+            case SHIPPED -> move(o, OrderStatus.DELIVERED, actorId, "TEST: received");
+            case RETURN_CREATED -> move(o, OrderStatus.RETURN_IN_TRANSIT, actorId, "TEST: return shipped");
+            case RETURN_IN_TRANSIT -> receive(o, actorId, null, "TEST");
+            case RETURN_RECEIVED, CANCELLED_AWAITING_REFUND -> refund(o, actorId, null, randomNumber("TEST-"));
+            default -> throw new ConflictException("INVALID_STATUS_TRANSITION",
+                    "There is no next step for status " + o.getStatus());
+        }
+    }
+
+    private String randomNumber(String prefix) {
+        StringBuilder number = new StringBuilder(prefix);
+        random.ints(10, 0, RETURN_ALPHABET.length()).forEach(i -> number.append(RETURN_ALPHABET.charAt(i)));
+        return number.toString();
+    }
+
+    /** Only before shipping: unpaid orders are cancelled at once, paid ones wait for the refund. */
+    private void cancelByBuyer(Order o, Long actorId) {
+        // With a tracking number the parcel is registered with the courier and counts as being sent.
+        if (o.getTrackingNumber() != null) {
+            throw new ConflictException("INVALID_STATUS_TRANSITION",
+                    "This order is already being shipped and can no longer be cancelled");
+        }
+        OrderStatus target = switch (o.getStatus()) {
+            case AWAITING_PAYMENT -> OrderStatus.CANCELLED;
+            case IN_REALIZATION, AWAITING_COURIER -> OrderStatus.CANCELLED_AWAITING_REFUND;
+            default -> throw new ConflictException("INVALID_STATUS_TRANSITION",
+                    "This order can no longer be cancelled; please contact the store");
+        };
+        cancel(o, target, actorId, "Requested by the customer");
+    }
+
     /**
      * Cancels the order if it is still unpaid after its deadline; returns whether it did. The row lock and the
      * re-check make this safe against an employee confirming the payment at the same moment.
@@ -363,7 +507,9 @@ public class OrderService {
 
     public OrderDto setReturnTracking(long id, long actorId, String returnTrackingNumber) {
         Order o = lock(id);
-        requireStatus(o, o.getStatus(), OrderStatus.RETURN_IN_TRANSIT);
+        if (o.getStatus() != OrderStatus.RETURN_CREATED) {
+            requireStatus(o, o.getStatus(), OrderStatus.RETURN_IN_TRANSIT);
+        }
         o.setReturnTrackingNumber(returnTrackingNumber.trim());
         annotate(o, actorId, "Return tracking number: " + o.getReturnTrackingNumber());
         return view(o);
@@ -371,11 +517,18 @@ public class OrderService {
 
     /**
      * "Received and inspected": adds back only the restockable quantity per item (0..quantity, missing = full
-     * quantity), then moves to CANCELLED_AWAITING_REFUND. Only possible from RETURN_IN_TRANSIT, so once.
+     * quantity), then moves to RETURN_RECEIVED (returned by the buyer) or CANCELLED_AWAITING_REFUND (cancelled after
+     * shipping). Only possible from RETURN_IN_TRANSIT, so once.
      */
     public OrderDto receiveReturn(long id, long actorId, List<OrderRequests.ReturnItem> items, String note) {
         Order o = lock(id);
-        requireStatus(o, OrderStatus.CANCELLED_AWAITING_REFUND, OrderStatus.RETURN_IN_TRANSIT);
+        receive(o, actorId, items, note);
+        return view(o);
+    }
+
+    private void receive(Order o, Long actorId, List<OrderRequests.ReturnItem> items, String note) {
+        OrderStatus next = o.wasDelivered() ? OrderStatus.RETURN_RECEIVED : OrderStatus.CANCELLED_AWAITING_REFUND;
+        requireStatus(o, next, OrderStatus.RETURN_IN_TRANSIT);
         Map<Long, Integer> restockable = new HashMap<>();
         Map<Long, OrderItem> byId = new HashMap<>();
         o.getItems().forEach(i -> byId.put(i.getId(), i));
@@ -399,14 +552,20 @@ public class OrderService {
         o.getItems().forEach(i -> i.setReturnedQuantity(i.getQuantity()));
         restock(o, restockable, actorId, "Return received and inspected");
         String text = "Return received and inspected" + (blankToNull(note) == null ? "" : ": " + note.trim());
-        move(o, OrderStatus.CANCELLED_AWAITING_REFUND, actorId, text);
+        move(o, next, actorId, text);
+    }
+
+    /** Rule 6: manual refund confirmation. CANCELLED_AWAITING_REFUND -> CANCELLED, RETURN_RECEIVED -> REFUNDED. */
+    public OrderDto refund(long id, long actorId, BigDecimal amount, String reference) {
+        Order o = lock(id);
+        refund(o, actorId, amount, reference);
         return view(o);
     }
 
-    /** Rule 6: manual refund confirmation. CANCELLED_AWAITING_REFUND -> CANCELLED. */
-    public OrderDto refund(long id, long actorId, BigDecimal amount, String reference) {
-        Order o = lock(id);
-        requireStatus(o, OrderStatus.CANCELLED, OrderStatus.CANCELLED_AWAITING_REFUND);
+    private void refund(Order o, Long actorId, BigDecimal amount, String reference) {
+        boolean returned = o.getStatus() == OrderStatus.RETURN_RECEIVED;
+        OrderStatus next = returned ? OrderStatus.REFUNDED : OrderStatus.CANCELLED;
+        requireStatus(o, next, returned ? OrderStatus.RETURN_RECEIVED : OrderStatus.CANCELLED_AWAITING_REFUND);
         BigDecimal value = amount == null ? o.getTotalAmount() : amount;
         if (value.signum() <= 0 || value.compareTo(o.getTotalAmount()) > 0) {
             throw new BadRequestException("Refund amount must be above 0 and at most " + o.getTotalAmount());
@@ -414,8 +573,7 @@ public class OrderService {
         o.setRefundAmount(value.setScale(2, java.math.RoundingMode.HALF_UP));
         o.setRefundReference(reference.trim());
         o.setRefundedAt(clock.instant());
-        move(o, OrderStatus.CANCELLED, actorId, "Refund sent: " + o.getRefundAmount() + " (" + o.getRefundReference() + ")");
-        return view(o);
+        move(o, next, actorId, "Refund sent: " + o.getRefundAmount() + " (" + o.getRefundReference() + ")");
     }
 
     // ================= internals =================
@@ -474,6 +632,10 @@ public class OrderService {
         o.setClientIp(null); // only unpaid orders keep it, and no order becomes unpaid again
         o.setStatus(to);
         record(o, to, actorId, note);
+        if (to == OrderStatus.SHIPPED) {
+            events.publishEvent(new OrderShipped(o.getContactEmail(), o.getOrderNumber(), o.getCarrier(),
+                    o.getTrackingNumber()));
+        }
     }
 
     /** A history row without a status change, so corrections are attributed to a person. */
@@ -519,7 +681,8 @@ public class OrderService {
     }
 
     private void requireEmailNotOfAnotherAccount(String email, Long ownerId) {
-        if (users.findByEmail(email).filter(u -> !u.getId().equals(ownerId)).isPresent()) {
+        // an unconfirmed registration does not own the address yet
+        if (users.findByEmail(email).filter(u -> u.isEmailVerified() && !u.getId().equals(ownerId)).isPresent()) {
             throw new ConflictException("EMAIL_TAKEN", "This email is already used by an account. "
                     + "Log in to that account or use a different email");
         }

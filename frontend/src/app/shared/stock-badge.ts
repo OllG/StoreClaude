@@ -12,7 +12,7 @@ import { StockState } from '../core/models';
     }
   `,
   styles: `
-    .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 500;
+    .badge { display: inline-block; padding: 0.125rem 0.625rem; border-radius: 0.75rem; font-size: 0.75rem; font-weight: 500;
       background: #fff3cd; color: #7a5b00; }
     .badge.out { background: #f8d7da; color: #842029; }
   `,

@@ -60,8 +60,8 @@ export class RestockDialog {
             @for (p of d.content; track p.id) {
               <tr [attr.data-testid]="'restock-row-' + p.id" [attr.data-product-name]="p.name">
                 <td data-testid="restock-row-name">{{ p.name }}</td>
-                <td>{{ p.status }}</td>
-                <td data-testid="restock-row-stock">{{ p.stock }}</td>
+                <td data-label="Status">{{ p.status }}</td>
+                <td data-label="Stock" data-testid="restock-row-stock">{{ p.stock }}</td>
                 <td><button mat-stroked-button (click)="open(p)" data-testid="restock-open">Restock</button></td>
               </tr>
             }

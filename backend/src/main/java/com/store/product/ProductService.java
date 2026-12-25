@@ -24,6 +24,8 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.Objects;
 import java.util.Locale;
 import java.util.Map;
@@ -39,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class ProductService {
 
+    private final CategoryRepository categories;
     private final ProductRepository products;
     private final DiscountRepository discounts;
     private final StockDeliveryRepository deliveries;
@@ -47,11 +50,12 @@ public class ProductService {
     private final Clock clock;
     private final AuditService audit;
 
-    public ProductService(ProductRepository products, DiscountRepository discounts,
+    public ProductService(CategoryRepository categories, ProductRepository products, DiscountRepository discounts,
                           StockDeliveryRepository deliveries, UserRepository users, EntityManager em, Clock clock, AuditService audit) {
         this.audit = audit;
         this.products = products;
         this.discounts = discounts;
+        this.categories = categories;
         this.deliveries = deliveries;
         this.users = users;
         this.em = em;
@@ -101,9 +105,10 @@ public class ProductService {
 
     public AdminProductDto create(ProductRequests.Create req, Long actorId) {
         Product p = new Product();
-        apply(p, req.name(), req.description(), req.imageUrl(), req.category(), req.regularPrice(), req.costPrice(),
+        apply(p, req.name(), req.description(), req.imageUrl(), req.regularPrice(), req.costPrice(),
                 req.lowStockThreshold());
         p.setStock(req.stock());
+        p.setCategories(categoriesNamed(req.categories()));
         p.setCreatedAt(clock.instant());
         products.saveAndFlush(p);
         audit.record(actorId, "PRODUCT_CREATED", "PRODUCT", p.getId(), p.getName() + ", price " + p.getRegularPrice());
@@ -114,8 +119,9 @@ public class ProductService {
         Product p = lock(id);
         Map<String, Object> before = audited(p);
         requireAboveFixedDiscounts(id, req.regularPrice());
-        apply(p, req.name(), req.description(), req.imageUrl(), req.category(), req.regularPrice(), req.costPrice(),
+        apply(p, req.name(), req.description(), req.imageUrl(), req.regularPrice(), req.costPrice(),
                 req.lowStockThreshold());
+        p.setCategories(categoriesNamed(req.categories()));
         products.flush();
         audit.record(actorId, "PRODUCT_CHANGED", "PRODUCT", id, changes(before, audited(p)));
         return admin(p);
@@ -166,7 +172,7 @@ public class ProductService {
         Map<Long, Discount> active = activeDiscounts(list);
         return list.stream().map(p -> {
             Discount d = active.get(p.getId());
-            return new ProductDto(p.getId(), p.getName(), p.getDescription(), p.getImageUrl(), p.getCategory(),
+            return new ProductDto(p.getId(), p.getName(), p.getDescription(), p.getImageUrl(), p.categoryNames(),
                     p.getRegularPrice(), price(p, d), d == null ? null : DiscountInfo.from(d), p.getStock(),
                     p.getLowStockThreshold(), p.stockState(), p.getStatus());
         }).toList();
@@ -177,7 +183,7 @@ public class ProductService {
         Map<Long, Discount> active = activeDiscounts(list);
         return list.stream().map(p -> {
             Discount d = active.get(p.getId());
-            return new AdminProductDto(p.getId(), p.getName(), p.getDescription(), p.getImageUrl(), p.getCategory(),
+            return new AdminProductDto(p.getId(), p.getName(), p.getDescription(), p.getImageUrl(), p.categoryNames(),
                     p.getRegularPrice(), price(p, d), d == null ? null : DiscountInfo.from(d), p.getStock(),
                     p.getLowStockThreshold(), p.stockState(), p.getStatus(), p.getCostPrice(), p.getSoldCount(),
                     p.getCreatedAt());
@@ -213,7 +219,7 @@ public class ProductService {
         m.put("name", p.getName());
         m.put("price", p.getRegularPrice());
         m.put("cost", p.getCostPrice());
-        m.put("category", p.getCategory());
+        m.put("categories", String.join(", ", p.categoryNames()));
         m.put("low stock threshold", p.getLowStockThreshold());
         m.put("image", p.getImageUrl());
         m.put("description", p.getDescription());
@@ -279,12 +285,22 @@ public class ProductService {
         };
     }
 
-    private static void apply(Product p, String name, String description, String imageUrl, String category,
+    /** The categories with these names; a name that does not exist yet becomes a new category. */
+    private Set<Category> categoriesNamed(List<String> names) {
+        Set<Category> found = new HashSet<>();
+        // sorted, so two requests adding the same new names cannot block each other
+        names.stream().map(String::trim).sorted(String.CASE_INSENSITIVE_ORDER).forEach(name -> {
+            categories.insertIfMissing(name);
+            found.add(categories.findByName(name));
+        });
+        return found;
+    }
+
+    private static void apply(Product p, String name, String description, String imageUrl,
                               BigDecimal regularPrice, BigDecimal costPrice, Integer threshold) {
         p.setName(name.trim());
         p.setDescription(description == null ? "" : description);
         p.setImageUrl(imageUrl == null || imageUrl.isBlank() ? null : imageUrl.trim());
-        p.setCategory(category.trim());
         p.setRegularPrice(regularPrice);
         p.setCostPrice(costPrice);
         if (threshold != null) {
@@ -302,7 +318,7 @@ public class ProductService {
                 ps.add(cb.equal(root.get("status"), status));
             }
             if (category != null && !category.isBlank()) {
-                ps.add(cb.equal(root.get("category"), category));
+                ps.add(cb.equal(root.join("categories").get("name"), category));
             }
             if (q != null && !q.isBlank()) {
                 String like = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";

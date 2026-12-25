@@ -36,10 +36,34 @@ public class OrderController {
         return orders.track(req.number(), req.email());
     }
 
+    @PostMapping("/orders/track/cancel")
+    @PreAuthorize("permitAll()")
+    public TrackingDto cancelAsGuest(@Valid @RequestBody OrderRequests.Track req) {
+        return orders.cancelAsGuest(req.number(), req.email());
+    }
+
+    @PostMapping("/orders/track/return")
+    @PreAuthorize("permitAll()")
+    public TrackingDto returnAsGuest(@Valid @RequestBody OrderRequests.Track req) {
+        return orders.returnAsGuest(req.number(), req.email());
+    }
+
     @GetMapping("/me/orders")
     @PreAuthorize("hasRole('CUSTOMER')")
     public List<OrderDto> myOrders(@AuthenticationPrincipal AuthPrincipal me) {
         return orders.myOrders(me.id());
+    }
+
+    @PostMapping("/me/orders/{id}/cancel")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public OrderDto cancelOwn(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id) {
+        return orders.cancelOwn(me.id(), id);
+    }
+
+    @PostMapping("/me/orders/{id}/return")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public OrderDto returnOwn(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id) {
+        return orders.returnOwn(me.id(), id);
     }
 
     @PostMapping("/me/orders/{id}/confirm-delivery")

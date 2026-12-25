@@ -124,11 +124,11 @@ export class DiscountDialog {
           @for (d of list(); track d.id) {
             <tr [attr.data-testid]="'discount-row-' + d.id" [attr.data-product-name]="d.productName">
               <td data-testid="discount-row-product">{{ d.productName }}</td>
-              <td data-testid="discount-row-value">@if (d.type === 'PERCENT') { {{ d.value }}% } @else { {{ d.value | currency: 'PLN' }} }</td>
-              <td>{{ d.startsAt | date: 'short' }}</td>
-              <td>{{ d.endsAt | date: 'short' }}</td>
-              <td data-testid="discount-row-active" [attr.data-active]="d.active">{{ d.active ? 'Active' : 'Not active' }}</td>
-              <td>{{ d.createdBy }}</td>
+              <td data-label="Discount" data-testid="discount-row-value">@if (d.type === 'PERCENT') { {{ d.value }}% } @else { {{ d.value | currency: 'PLN' }} }</td>
+              <td data-label="From">{{ d.startsAt | date: 'short' }}</td>
+              <td data-label="To">{{ d.endsAt | date: 'short' }}</td>
+              <td data-label="State" data-testid="discount-row-active" [attr.data-active]="d.active">{{ d.active ? 'Active' : 'Not active' }}</td>
+              <td data-label="By">{{ d.createdBy }}</td>
               <td>
                 <button mat-button (click)="open(d)" data-testid="discount-edit">Edit</button>
                 <button mat-button color="warn" (click)="remove(d)" data-testid="discount-delete">Delete</button>

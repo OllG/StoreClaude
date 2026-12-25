@@ -50,6 +50,34 @@ server {
     limit_req zone=login burst=10 nodelay;
     include /etc/nginx/api_proxy.conf;
   }
+  location = /api/auth/confirm-email {
+    limit_req zone=login burst=10 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/auth/reset-password {
+    limit_req zone=login burst=10 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/auth/resend-confirmation {
+    limit_req zone=register burst=5 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/auth/forgot-password {
+    limit_req zone=register burst=5 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/orders/track/cancel {
+    limit_req zone=track burst=10 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/orders/track/return {
+    limit_req zone=track burst=10 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/orders/track/test-advance {
+    limit_req zone=track burst=10 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
   location = /api/me/password {
     limit_req zone=login burst=10 nodelay;
     include /etc/nginx/api_proxy.conf;

@@ -64,9 +64,9 @@ import { ShopApi } from '../core/shop-api.service';
     </form>
   `,
   styles: `
-    .form { display: flex; flex-direction: column; max-width: 400px; }
-    .addresses { list-style: none; padding: 0; } .addresses li { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 4px 0; }
-    .def { background: #d1e7dd; color: #0f5132; border-radius: 10px; padding: 1px 8px; font-size: 12px; }
+    .form { display: flex; flex-direction: column; max-width: 25rem; }
+    .addresses { list-style: none; padding: 0; } .addresses li { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; padding: 0.25rem 0; }
+    .def { background: #d1e7dd; color: #0f5132; border-radius: 0.625rem; padding: 0.0625rem 0.5rem; font-size: 0.75rem; }
   `,
 })
 export class Account {

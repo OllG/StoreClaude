@@ -7,7 +7,7 @@ import { CartService } from './cart.service';
 import { ProductDto } from './models';
 
 const product = (id: number, over: Partial<ProductDto> = {}): ProductDto => ({
-  id, name: `P${id}`, description: '', imageUrl: null, category: 'c', regularPrice: 10, price: 10, discount: null,
+  id, name: `P${id}`, description: '', imageUrl: null, categories: ['c'], regularPrice: 10, price: 10, discount: null,
   stock: 5, lowStockThreshold: 5, stockState: 'LOW', status: 'ACTIVE', ...over,
 });
 
@@ -16,6 +16,7 @@ describe('CartSyncService', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     open.mockClear();
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), { provide: MatSnackBar, useValue: { open } }],

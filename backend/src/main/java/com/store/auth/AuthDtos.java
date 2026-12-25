@@ -25,4 +25,18 @@ public final class AuthDtos {
 
     public record AuthResponse(String token, UserDto user) {
     }
+
+    /** token and user are null while the email still has to be confirmed. */
+    public record RegisterResponse(String token, UserDto user, boolean confirmationRequired) {
+    }
+
+    public record EmailRequest(@NotBlank @Size(max = 255) String email) {
+    }
+
+    public record TokenRequest(@NotBlank @Size(max = 100) String token) {
+    }
+
+    public record ResetPasswordRequest(@NotBlank @Size(max = 100) String token,
+                                       @NotBlank @Size(max = 1000) String password) {
+    }
 }

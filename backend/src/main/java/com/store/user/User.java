@@ -43,6 +43,13 @@ public class User {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** False until a self-registered customer has followed the emailed link. */
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified = true;
+
+    @Column(name = "email_changed_at")
+    private Instant emailChangedAt;
+
     /** Set for passwords chosen by someone else; until changed, only the password change is allowed. */
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;

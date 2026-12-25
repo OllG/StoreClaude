@@ -14,7 +14,7 @@ public record TrackingDto(String orderNumber, OrderStatus status, OrderGroup gro
                           List<OrderItemDto> items, BigDecimal totalAmount, PaymentMethod paymentMethod,
                           Instant paymentDueAt, Instant paidAt, String cancellationReason, Instant cancelledAt,
                           String returnTrackingNumber, Instant returnReceivedAt, BigDecimal refundAmount,
-                          Instant refundedAt, List<HistoryDto> history) {
+                          Instant refundedAt, Instant returnUntil, List<HistoryDto> history) {
 
     /** Needs an open transaction (touches lazy associations). */
     public static TrackingDto from(Order o) {
@@ -22,7 +22,7 @@ public record TrackingDto(String orderNumber, OrderStatus status, OrderGroup gro
                 o.getShipmentMethod(), o.getCarrier(), o.getTrackingNumber(),
                 o.getItems().stream().map(OrderItemDto::from).toList(), o.getTotalAmount(), o.getPaymentMethod(),
                 o.getPaymentDueAt(), o.getPaidAt(), o.getCancellationReason(), o.getCancelledAt(),
-                o.getReturnTrackingNumber(), o.getReturnReceivedAt(), o.getRefundAmount(), o.getRefundedAt(),
+                o.getReturnTrackingNumber(), o.getReturnReceivedAt(), o.getRefundAmount(), o.getRefundedAt(), o.returnDeadline(),
                 o.getHistory().stream().map(h -> HistoryDto.from(h, false)).toList());
     }
 }

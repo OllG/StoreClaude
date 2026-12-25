@@ -13,17 +13,21 @@ import { ProductCard } from '../shared/product-card';
   imports: [FormsModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatPaginatorModule, ProductCard],
   template: `
     <h1>Products</h1>
+    <div class="layout">
+    <nav class="categories" aria-label="Categories" data-testid="category-list">
+      <h2>Categories</h2>
+      <button type="button" [class.active]="category() === ''" [attr.aria-pressed]="category() === ''"
+        (click)="pick('')" data-testid="category-option-all">All products</button>
+      @for (c of categories(); track c) {
+        <button type="button" [class.active]="category() === c" [attr.aria-pressed]="category() === c"
+          (click)="pick(c)" [attr.data-testid]="'category-option-' + c">{{ c }}</button>
+      }
+    </nav>
+    <div>
     <div class="filters">
       <mat-form-field>
         <mat-label>Search</mat-label>
         <input matInput [ngModel]="search()" (ngModelChange)="search.set($event)" (keyup.enter)="reload()" data-testid="product-search" />
-      </mat-form-field>
-      <mat-form-field>
-        <mat-label>Category</mat-label>
-        <mat-select [value]="category()" (selectionChange)="category.set($event.value); reload()" data-testid="product-category">
-          <mat-option [value]="''" data-testid="category-option-all">All</mat-option>
-          @for (c of categories(); track c) { <mat-option [value]="c" [attr.data-testid]="'category-option-' + c">{{ c }}</mat-option> }
-        </mat-select>
       </mat-form-field>
       <mat-form-field>
         <mat-label>Sort</mat-label>
@@ -45,10 +49,27 @@ import { ProductCard } from '../shared/product-card';
         [length]="pg.totalElements" [pageSize]="pg.size" [pageIndex]="pg.page" [pageSizeOptions]="[12, 24, 48]"
         (page)="onPage($event)" />
     }
+    </div>
+    </div>
   `,
   styles: `
-    .filters { display: flex; flex-wrap: wrap; gap: 12px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+    .layout { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+    .categories { display: flex; flex-direction: column; gap: 0.125rem; }
+    .categories h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+    .categories button { border: 0; border-radius: 0.5rem; padding: 0.5rem 0.75rem; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+    .categories button:hover { background: var(--mat-sys-surface-container-high); }
+    .categories button.active { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); font-weight: 500; }
+    @media (max-width: 700px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .layout { gap: 12px; }
+      /* one row that scrolls sideways, so the products start higher */
+      .categories { flex-direction: row; gap: 8px; overflow-x: auto; margin: 0 -12px; padding: 0 12px 4px; } .categories h2 { display: none; }
+      .categories button { flex: none; min-height: 40px; border: 1px solid var(--mat-sys-outline-variant); border-radius: 20px; padding: 8px 16px; }
+    }
+    .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+    @media (max-width: 600px) { .filters { flex-wrap: nowrap; gap: 10px; } .filters mat-form-field { flex: 1 1 0; min-width: 0; } }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.75rem, 1fr)); gap: 1rem; } @media (min-width: 2200px) { .grid { grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr)); } }
+    @media (max-width: 600px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
   `,
 })
 export class ProductList {
@@ -73,6 +94,11 @@ export class ProductList {
         this.reload();
       });
     });
+  }
+
+  protected pick(category: string): void {
+    this.category.set(category);
+    this.reload();
   }
 
   protected reload(): void {

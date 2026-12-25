@@ -19,7 +19,9 @@ import { apiError } from '../shared/util';
   imports: [CurrencyPipe, ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatRadioModule, MatSelectModule, RouterLink],
   template: `
     <h1>Checkout</h1>
-    @if (cart.items().length === 0) {
+    @if (cart.loading()) {
+      <p>Loading your cart…</p>
+    } @else if (cart.items().length === 0) {
       <p data-testid="checkout-empty">Your cart is empty. <a routerLink="/products">Browse products</a></p>
     } @else {
       <form [formGroup]="form" (ngSubmit)="submit()" class="form" data-testid="checkout-form">
@@ -29,7 +31,11 @@ import { apiError } from '../shared/util';
           <mat-form-field><mat-label>Last name</mat-label><input matInput formControlName="lastName" data-testid="checkout-last-name" /></mat-form-field>
         </div>
         <div class="row">
-          <mat-form-field><mat-label>Email</mat-label><input matInput type="email" formControlName="email" data-testid="checkout-email" /></mat-form-field>
+          <mat-form-field>
+            <mat-label>Email</mat-label>
+            <input matInput type="email" formControlName="email" data-testid="checkout-email" />
+            @if (signedIn) { <mat-hint>Your account email</mat-hint> }
+          </mat-form-field>
           <mat-form-field><mat-label>Phone</mat-label><input matInput formControlName="phone" data-testid="checkout-phone" /></mat-form-field>
         </div>
 
@@ -95,10 +101,10 @@ import { apiError } from '../shared/util';
     }
   `,
   styles: `
-    .form { display: flex; flex-direction: column; max-width: 640px; }
-    .row { display: flex; gap: 12px; flex-wrap: wrap; } .row mat-form-field { flex: 1 1 200px; }
+    .form { display: flex; flex-direction: column; max-width: 40rem; }
+    .row { display: flex; gap: 0.75rem; flex-wrap: wrap; } .row mat-form-field { flex: 1 1 12.5rem; }
     .addr { display: flex; flex-direction: column; }
-    .methods { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .methods { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
     .error { color: var(--mat-sys-error); }
   `,
 })
@@ -108,6 +114,7 @@ export class Checkout {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   protected readonly cart = inject(CartService);
+  protected readonly signedIn: boolean;
 
   protected readonly saved = signal<AddressDto[]>([]);
   protected readonly selectedAddressId = signal<number | null>(null);
@@ -143,7 +150,9 @@ export class Checkout {
     this.applyValidators('COURIER');
 
     const u = this.auth.user();
+    this.signedIn = !!u;
     if (u) {
+      this.form.controls.email.disable(); // greyed out as in the profile; getRawValue() still includes it
       this.form.patchValue({ firstName: u.firstName, lastName: u.lastName, email: u.email, phone: u.phone });
       const pref = u.preferredShipmentMethod;
       if (pref) {

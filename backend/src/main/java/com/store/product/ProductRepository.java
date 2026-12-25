@@ -55,6 +55,6 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     List<Product> findByIdInAndStatusNot(Collection<Long> ids, ProductStatus status);
 
-    @Query("select distinct p.category from Product p where p.status <> com.store.product.ProductStatus.INACTIVE order by p.category")
+    @Query("select distinct c.name from Product p join p.categories c where p.status <> com.store.product.ProductStatus.INACTIVE order by c.name")
     List<String> findVisibleCategories();
 }

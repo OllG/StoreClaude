@@ -19,12 +19,12 @@ public class TestcontainersConfiguration {
         return new PostgreSQLContainer("postgres:17");
     }
 
-    /** Orders are limited per visitor address, so each test order comes from its own unless it sets X-Real-IP. */
+    /** Orders and registrations are limited per visitor address, so each comes from its own unless it sets X-Real-IP. */
     @Bean
     MockMvcBuilderCustomizer oneAddressPerOrder() {
         AtomicInteger next = new AtomicInteger();
         return builder -> builder.defaultRequest(get("/").with(request -> {
-            if ("/api/orders".equals(request.getRequestURI())) {
+            if ("/api/orders".equals(request.getRequestURI()) || "/api/auth/register".equals(request.getRequestURI())) {
                 int n = next.incrementAndGet();
                 request.setRemoteAddr("10.%d.%d.%d".formatted(n >> 16 & 255, n >> 8 & 255, n & 255));
             }

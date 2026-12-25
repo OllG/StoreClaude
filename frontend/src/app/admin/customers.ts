@@ -30,9 +30,9 @@ import { Page, UserDto } from '../core/models';
             @for (u of d.content; track u.id) {
               <tr [attr.data-testid]="'customer-row-' + u.id" [attr.data-email]="u.email">
                 <td>{{ u.firstName }} {{ u.lastName }}</td>
-                <td data-testid="customer-row-email">{{ u.email }}</td>
-                <td>{{ u.phone }}</td>
-                <td>{{ u.active ? 'Yes' : 'No' }}</td>
+                <td data-label="Email" data-testid="customer-row-email">{{ u.email }}</td>
+                <td data-label="Phone">{{ u.phone }}</td>
+                <td data-label="Active">{{ u.active ? 'Yes' : 'No' }}</td>
                 <td><a mat-button [routerLink]="[u.id]" data-testid="customer-row-open">Details</a></td>
               </tr>
             }

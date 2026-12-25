@@ -70,9 +70,9 @@ const EMPTY: AddressRequest = { label: '', street: '', city: '', postalCode: '',
           <tbody>
             @for (o of orders(); track o.id) {
               <tr [attr.data-testid]="'customer-order-' + o.orderNumber">
-                <td>{{ o.orderNumber }}</td><td>{{ o.createdAt | date: 'short' }}</td>
-                <td data-testid="customer-order-status" [attr.data-status]="o.status">{{ statusText(o) }}</td>
-                <td>{{ o.totalAmount | currency: 'PLN' }}</td>
+                <td>{{ o.orderNumber }}</td><td data-label="Date">{{ o.createdAt | date: 'short' }}</td>
+                <td data-label="Status" data-testid="customer-order-status" [attr.data-status]="o.status">{{ statusText(o) }}</td>
+                <td data-label="Total">{{ o.totalAmount | currency: 'PLN' }}</td>
                 <td><a mat-button [routerLink]="['/admin/orders', o.id]" data-testid="customer-order-open">Open</a></td>
               </tr>
             }

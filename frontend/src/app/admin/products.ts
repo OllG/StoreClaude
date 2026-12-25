@@ -20,14 +20,26 @@ const STATUSES: ProductStatus[] = ['ACTIVE', 'PHASING_OUT', 'INACTIVE'];
 
 @Component({
   selector: 'app-product-form-dialog',
-  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule],
+  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSelectModule],
   template: `
     <h2 mat-dialog-title>{{ data.product ? 'Edit product' : 'New product' }}</h2>
     <mat-dialog-content class="adm-form" data-testid="product-dialog">
       <mat-form-field><mat-label>Name</mat-label><input matInput [(ngModel)]="f.name" data-testid="product-input-name" /></mat-form-field>
       <mat-form-field><mat-label>Description</mat-label><textarea matInput rows="3" [(ngModel)]="f.description" data-testid="product-input-description"></textarea></mat-form-field>
       <mat-form-field><mat-label>Image URL (optional)</mat-label><input matInput [(ngModel)]="f.imageUrl" data-testid="product-input-image-url" /></mat-form-field>
-      <mat-form-field><mat-label>Category</mat-label><input matInput [(ngModel)]="f.category" data-testid="product-input-category" /></mat-form-field>
+      <mat-form-field>
+        <mat-label>Categories</mat-label>
+        <mat-select multiple [(ngModel)]="f.categories" data-testid="product-categories">
+          @for (c of categories(); track c) { <mat-option [value]="c">{{ c }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+      <div class="new-category">
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>New category</mat-label>
+          <input matInput maxlength="100" [(ngModel)]="newCategory" (keydown.enter)="addCategory()" data-testid="product-input-category" />
+        </mat-form-field>
+        <button mat-stroked-button type="button" (click)="addCategory()" [disabled]="!newCategory.trim()" data-testid="product-category-add">Add</button>
+      </div>
       <mat-form-field><mat-label>Regular price</mat-label><input matInput type="number" min="0" step="0.01" [(ngModel)]="f.regularPrice" data-testid="product-input-price" /></mat-form-field>
       <mat-form-field><mat-label>Cost price</mat-label><input matInput type="number" min="0" step="0.01" [(ngModel)]="f.costPrice" data-testid="product-input-cost" /></mat-form-field>
       @if (!data.product) {
@@ -40,6 +52,7 @@ const STATUSES: ProductStatus[] = ['ACTIVE', 'PHASING_OUT', 'INACTIVE'];
       <button mat-flat-button [mat-dialog-close]="result()" [disabled]="!valid()" data-testid="product-save">Save</button>
     </mat-dialog-actions>
   `,
+  styles: `.new-category { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 1rem; } .new-category mat-form-field { flex: 1; }`,
 })
 export class ProductFormDialog {
   protected readonly data = inject<{ product: AdminProductDto | null }>(MAT_DIALOG_DATA);
@@ -47,15 +60,34 @@ export class ProductFormDialog {
     name: this.data.product?.name ?? '',
     description: this.data.product?.description ?? '',
     imageUrl: this.data.product?.imageUrl ?? '',
-    category: this.data.product?.category ?? '',
+    categories: [...(this.data.product?.categories ?? [])],
     regularPrice: this.data.product?.regularPrice ?? (null as number | null),
     costPrice: this.data.product?.costPrice ?? (null as number | null),
     stock: 0,
     lowStockThreshold: this.data.product?.lowStockThreshold ?? 5,
   };
+  protected newCategory = '';
+  protected readonly categories = signal<string[]>(this.data.product?.categories ?? []);
+
+  constructor() {
+    inject(AdminApi)
+      .categories()
+      .subscribe((all) => this.categories.update((mine) => [...new Set([...all.map((c) => c.name), ...mine])]));
+  }
+
+  /** Adds the typed name to the choice; the server creates it when the product is saved. */
+  protected addCategory(): void {
+    const name = this.newCategory.trim();
+    if (!name) return;
+    const existing = this.categories().find((c) => c.toLowerCase() === name.toLowerCase());
+    if (!existing) this.categories.update((all) => [...all, name]);
+    if (!this.f.categories.includes(existing ?? name)) this.f.categories = [...this.f.categories, existing ?? name];
+    this.newCategory = '';
+  }
+
   protected valid() {
     const f = this.f;
-    return !!(f.name.trim() && f.category.trim() && f.regularPrice !== null && +f.regularPrice >= 0 && f.costPrice !== null && +f.costPrice >= 0 && +f.stock >= 0 && +f.lowStockThreshold >= 0);
+    return !!(f.name.trim() && f.categories.length && f.regularPrice !== null && +f.regularPrice >= 0 && f.costPrice !== null && +f.costPrice >= 0 && +f.stock >= 0 && +f.lowStockThreshold >= 0);
   }
   protected result(): ProductRequest {
     const f = this.f;
@@ -63,7 +95,7 @@ export class ProductFormDialog {
       name: f.name.trim(),
       description: f.description.trim(),
       imageUrl: f.imageUrl.trim() || null,
-      category: f.category.trim(),
+      categories: f.categories,
       regularPrice: +f.regularPrice!,
       costPrice: +f.costPrice!,
       lowStockThreshold: +f.lowStockThreshold,
@@ -152,12 +184,12 @@ export class ProductPriceDialog {
             @for (p of d.content; track p.id) {
               <tr [attr.data-testid]="'product-row-' + p.id" [attr.data-product-name]="p.name" [attr.data-status]="p.status">
                 <td data-testid="product-row-name">{{ p.name }}</td>
-                <td data-testid="product-row-status">{{ p.status }}</td>
-                <td data-testid="product-row-stock">{{ p.stock }}</td>
-                <td data-testid="product-row-sold">{{ p.soldCount }}</td>
-                <td>{{ p.costPrice | currency: 'PLN' }}</td>
-                <td data-testid="product-row-regular-price">{{ p.regularPrice | currency: 'PLN' }}</td>
-                <td data-testid="product-row-price">{{ p.price | currency: 'PLN' }}@if (p.discount) { <span class="adm-chip warn" data-testid="product-row-discount">discount</span> }</td>
+                <td data-label="Status" data-testid="product-row-status">{{ p.status }}</td>
+                <td data-label="Stock" data-testid="product-row-stock">{{ p.stock }}</td>
+                <td data-label="Sold" data-testid="product-row-sold">{{ p.soldCount }}</td>
+                <td data-label="Cost">{{ p.costPrice | currency: 'PLN' }}</td>
+                <td data-label="Regular price" data-testid="product-row-regular-price">{{ p.regularPrice | currency: 'PLN' }}</td>
+                <td data-label="Price now" data-testid="product-row-price">{{ p.price | currency: 'PLN' }}@if (p.discount) { <span class="adm-chip warn" data-testid="product-row-discount">discount</span> }</td>
                 <td>
                   <button mat-button (click)="edit(p)" data-testid="product-edit">Edit</button>
                   <button mat-button (click)="changeStatus(p)" data-testid="product-status">Status</button>

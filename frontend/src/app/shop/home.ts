@@ -27,7 +27,7 @@ import { ProductCard } from '../shared/product-card';
     </section>
     <p><a mat-stroked-button routerLink="/products" data-testid="home-all-products">Browse all products</a></p>
   `,
-  styles: `.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }`,
+  styles: `.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.75rem, 1fr)); gap: 1rem; } @media (min-width: 2200px) { .grid { grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr)); } } @media (max-width: 600px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }`,
 })
 export class Home {
   protected readonly data = signal<HomeDto | null>(null);

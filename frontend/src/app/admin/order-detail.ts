@@ -39,6 +39,7 @@ import { CancelDialog, EditContactDialog, ReceiveDialog, RefundDialog } from './
               @if (!a.markShippedEnabled) { <span class="adm-muted" data-testid="shipped-hint">Save a tracking number first.</span> }
             }
             @if (a.markDelivered) { <button mat-flat-button (click)="setStatus('DELIVERED')" data-testid="action-mark-delivered">Mark delivered</button> }
+            @if (a.markReturnShipped) { <button mat-flat-button (click)="setStatus('RETURN_IN_TRANSIT')" data-testid="action-return-shipped">Mark return shipped</button> }
             @if (a.receive) { <button mat-flat-button (click)="receive()" data-testid="action-receive">Received &amp; inspected</button> }
             @if (a.refund) { <button mat-flat-button (click)="refund()" data-testid="action-refund">Refund sent</button> }
             @if (a.editContact) { <button mat-stroked-button (click)="editContact()" data-testid="action-edit-contact">Edit contact / address</button> }
@@ -74,7 +75,7 @@ export class OrderDetail implements OnInit {
   protected readonly actions = computed(() => orderActions(this.order() ?? { status: 'DELIVERED', trackingNumber: null, returnTrackingNumber: null }));
   protected readonly anyAction = computed(() => {
     const a = this.actions();
-    return a.markPaid || a.toAwaitingCourier || a.shipmentForm || a.markDelivered || a.cancel || a.returnTrackingForm || a.receive || a.refund || a.editContact;
+    return a.markPaid || a.toAwaitingCourier || a.shipmentForm || a.markDelivered || a.cancel || a.markReturnShipped || a.returnTrackingForm || a.receive || a.refund || a.editContact;
   });
   protected carrier = '';
   protected tracking = '';
@@ -95,7 +96,7 @@ export class OrderDetail implements OnInit {
   protected markPaid() {
     this.api.markPaid(this.oid).subscribe((o) => this.set(o));
   }
-  protected setStatus(s: 'AWAITING_COURIER' | 'SHIPPED' | 'DELIVERED') {
+  protected setStatus(s: 'AWAITING_COURIER' | 'SHIPPED' | 'DELIVERED' | 'RETURN_IN_TRANSIT') {
     this.api.setStatus(this.oid, s).subscribe((o) => this.set(o));
   }
   protected saveShipment() {

@@ -45,6 +45,10 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
             where i.order.user.id = :userId and i.order.status = com.store.order.OrderStatus.AWAITING_PAYMENT""")
     long reservedPiecesOfUser(@Param("userId") long userId);
 
+    /** Only the id, so that the entity is first loaded with its row lock. */
+    @Query("select o.id from Order o where o.orderNumber = :number and lower(o.contactEmail) = lower(:email)")
+    Optional<Long> findIdByNumberAndEmail(@Param("number") String number, @Param("email") String email);
+
     /** Unpaid orders whose payment deadline has passed. */
     @Query("""
             select o.id from Order o

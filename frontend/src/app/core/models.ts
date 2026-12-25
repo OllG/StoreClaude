@@ -9,7 +9,10 @@ export type OrderStatus =
   | 'SHIPPED'
   | 'DELIVERED'
   | 'CANCELLED_AWAITING_REFUND'
+  | 'RETURN_CREATED'
   | 'RETURN_IN_TRANSIT'
+  | 'RETURN_RECEIVED'
+  | 'REFUNDED'
   | 'CANCELLED';
 /** No gateway: staff confirm every payment by hand. */
 export type PaymentMethod = 'FAST' | 'BANK_TRANSFER';
@@ -49,6 +52,10 @@ export interface AuthResponse {
   token: string;
   user: UserDto;
 }
+/** token and user are null while the email still has to be confirmed. */
+export type RegisterResponse =
+  | (AuthResponse & { confirmationRequired: false })
+  | { token: null; user: null; confirmationRequired: true };
 export interface AddressInput {
   street: string;
   city: string;
@@ -78,7 +85,7 @@ export interface ProductDto {
   name: string;
   description: string;
   imageUrl: string | null;
-  category: string;
+  categories: string[];
   regularPrice: number;
   price: number;
   discount: DiscountInfo | null;
@@ -86,6 +93,16 @@ export interface ProductDto {
   lowStockThreshold: number;
   stockState: StockState;
   status: ProductStatus;
+}
+/** One row of the cart stored for an account. */
+export interface CartLine {
+  product: ProductDto;
+  quantity: number;
+}
+export interface CategoryDto {
+  id: number;
+  name: string;
+  productCount: number;
 }
 export interface AdminProductDto extends ProductDto {
   costPrice: number;
@@ -96,7 +113,7 @@ export interface ProductRequest {
   name: string;
   description: string;
   imageUrl?: string | null;
-  category: string;
+  categories: string[];
   regularPrice: number;
   costPrice: number;
   stock?: number;
@@ -157,6 +174,8 @@ export interface OrderDto {
   cancellationReason: string | null;
   cancelledAt: string | null;
   returnTrackingNumber: string | null;
+  /** Set only for delivered orders. */
+  returnUntil: string | null;
   returnReceivedAt: string | null;
   refundAmount: number | null;
   refundReference: string | null;
@@ -217,4 +236,5 @@ export interface OrderLimits {
   maxUnpaidPerIp: number;
   maxReservedPiecesPerIp: number;
   maxReservedPiecesPerUser: number;
+  maxEmailsPerIp: number;
 }

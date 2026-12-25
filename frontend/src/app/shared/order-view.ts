@@ -62,13 +62,13 @@ type ViewedOrder = TrackingDto & Partial<Pick<OrderDto, 'shippingAddress' | 'par
     </div>
   `,
   styles: `
-    .items { border-collapse: collapse; width: 100%; max-width: 640px; }
-    .items th, .items td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--mat-sys-outline-variant); }
-    .chip { display: inline-block; padding: 2px 12px; border-radius: 12px; font-size: 13px; background: #cfe2ff; color: #084298; }
+    .items { border-collapse: collapse; width: 100%; max-width: 40rem; }
+    .items th, .items td { text-align: left; padding: 0.375rem 0.75rem 0.375rem 0; border-bottom: 1px solid var(--mat-sys-outline-variant); }
+    .chip { display: inline-block; padding: 0.125rem 0.75rem; border-radius: 0.75rem; font-size: 0.8125rem; background: #cfe2ff; color: #084298; }
     .chip.done { background: #d1e7dd; color: #0f5132; }
     .chip.warn { background: #fff3cd; color: #7a5b00; }
     .chip.bad { background: #f8d7da; color: #842029; }
-    .timeline li { margin: 6px 0; }
+    .timeline li { margin: 0.375rem 0; }
   `,
 })
 export class OrderView {

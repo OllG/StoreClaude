@@ -39,7 +39,7 @@ export interface ProductSpec { name?: string; price?: number; cost?: number; sto
 export async function createProduct(manager: Api, spec: ProductSpec = {}) {
   const name = spec.name ?? `E2E Item ${uid()}`;
   return manager.post('/api/admin/products', {
-    name, description: 'Created by the e2e suite', category: 'E2E',
+    name, description: 'Created by the e2e suite', categories: ['E2E'],
     regularPrice: spec.price ?? 50, costPrice: spec.cost ?? 20, stock: spec.stock ?? 10,
     lowStockThreshold: spec.threshold ?? 5,
   });

@@ -60,12 +60,16 @@ public class SecurityConfig {
                         .permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/orders",
-                                "/api/orders/track")
+                                "/api/orders/track",
+                                "/api/orders/track/cancel", "/api/orders/track/return",
+                                "/api/orders/track/test-advance", "/api/auth/confirm-email", "/api/auth/resend-confirmation",
+                                "/api/auth/forgot-password", "/api/auth/reset-password")
                         .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/**", "/api/home")
+                        .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/**", "/api/home", "/api/testing")
                         .permitAll()
                         // Role rules also live in the URL layer so a bad body cannot turn a 403 into a 400.
-                        .requestMatchers("/api/admin/discounts/**", "/api/admin/stats/**").hasRole("MANAGER")
+                        .requestMatchers("/api/admin/discounts/**", "/api/admin/stats/**", "/api/admin/categories/**")
+                        .hasRole("MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/admin/products").hasRole("MANAGER")
                         .requestMatchers(HttpMethod.PUT, "/api/admin/products/*").hasRole("MANAGER")
                         .requestMatchers(HttpMethod.PATCH, "/api/admin/products/*/status",

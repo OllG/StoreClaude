@@ -23,7 +23,7 @@ import { OrderGroup, OrderStatus, OrderSummaryDto, Page } from '../core/models';
     <div class="adm-toolbar">
       <mat-button-toggle-group [value]="group()" (change)="setGroup($event.value)" aria-label="Order group" data-testid="orders-filter">
         <mat-button-toggle value="ACTIVE" data-testid="orders-filter-ACTIVE">Active</mat-button-toggle>
-        <mat-button-toggle value="CANCELLING" data-testid="orders-filter-CANCELLING">Cancellation in progress</mat-button-toggle>
+        <mat-button-toggle value="CANCELLING" data-testid="orders-filter-CANCELLING">Cancellation or return in progress</mat-button-toggle>
         <mat-button-toggle value="FINISHED" data-testid="orders-filter-FINISHED">Finished</mat-button-toggle>
       </mat-button-toggle-group>
       <mat-form-field subscriptSizing="dynamic">
@@ -51,14 +51,14 @@ import { OrderGroup, OrderStatus, OrderSummaryDto, Page } from '../core/models';
             @for (o of d.content; track o.id) {
               <tr [attr.data-testid]="'order-row-' + o.orderNumber" [attr.data-status]="o.status">
                 <td data-testid="order-row-number">{{ o.orderNumber }}</td>
-                <td>{{ o.createdAt | date: 'short' }}</td>
-                <td>
+                <td data-label="Date">{{ o.createdAt | date: 'short' }}</td>
+                <td data-label="Customer">
                   {{ o.customerName }} <span class="adm-muted">{{ o.email }}</span>
                   @if (o.guest) { <span class="adm-chip" data-testid="order-row-guest">Guest</span> }
                 </td>
-                <td><span class="adm-chip" [class]="'adm-chip ' + tone(o.status)" data-testid="order-row-status" [attr.data-status]="o.status">{{ label(o.status) }}</span></td>
-                <td>{{ o.itemCount }}</td>
-                <td>{{ o.totalAmount | currency: 'PLN' }}</td>
+                <td data-label="Status"><span class="adm-chip" [class]="'adm-chip ' + tone(o.status)" data-testid="order-row-status" [attr.data-status]="o.status">{{ label(o.status) }}</span></td>
+                <td data-label="Items">{{ o.itemCount }}</td>
+                <td data-label="Total">{{ o.totalAmount | currency: 'PLN' }}</td>
                 <td><a mat-button [routerLink]="[o.id]" data-testid="order-row-open">Details</a></td>
               </tr>
             }

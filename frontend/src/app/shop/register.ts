@@ -13,6 +13,11 @@ import { apiError } from '../shared/util';
   imports: [ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, RouterLink],
   template: `
     <h1>Create an account</h1>
+    @if (waitingFor(); as email) {
+      <p data-testid="register-confirm">We sent a link to <b>{{ email }}</b>. Open it to activate your account; it works for 24 hours.</p>
+      <p><button mat-button type="button" (click)="resend(email)" [disabled]="resent()" data-testid="register-resend">
+        {{ resent() ? 'Sent again' : 'Send it again' }}</button></p>
+    } @else {
     <form [formGroup]="form" (ngSubmit)="submit()" class="form" data-testid="register-form">
       <mat-form-field><mat-label>First name</mat-label><input matInput formControlName="firstName" data-testid="register-first-name" /></mat-form-field>
       <mat-form-field><mat-label>Last name</mat-label><input matInput formControlName="lastName" data-testid="register-last-name" /></mat-form-field>
@@ -24,8 +29,9 @@ import { apiError } from '../shared/util';
       <button mat-flat-button type="submit" [disabled]="form.invalid || busy()" data-testid="register-submit">Register</button>
     </form>
     <p>Already registered? <a routerLink="/login">Log in</a></p>
+    }
   `,
-  styles: `.form { display: flex; flex-direction: column; max-width: 400px; } .hint { margin: 0 0 12px; font-size: 13px; } .error { color: var(--mat-sys-error); }`,
+  styles: `.form { display: flex; flex-direction: column; max-width: 25rem; } .hint { margin: 0 0 0.75rem; font-size: 0.8125rem; } .error { color: var(--mat-sys-error); }`,
 })
 export class Register {
   private readonly auth = inject(AuthService);
@@ -33,6 +39,8 @@ export class Register {
   protected readonly rules = passwordRules('CUSTOMER');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly waitingFor = signal<string | null>(null);
+  protected readonly resent = signal(false);
   protected readonly form = inject(FormBuilder).nonNullable.group({
     firstName: ['', Validators.required],
     lastName: ['', Validators.required],
@@ -41,12 +49,17 @@ export class Register {
     password: ['', [Validators.required, passwordValidator('CUSTOMER')]],
   });
 
+  protected resend(email: string): void {
+    this.auth.resendConfirmation(email).subscribe(() => this.resent.set(true));
+  }
+
   protected submit(): void {
     if (this.form.invalid) return;
     this.busy.set(true);
     this.error.set(null);
     this.auth.register(this.form.getRawValue()).subscribe({
-      next: () => this.router.navigateByUrl('/'),
+      next: (res) =>
+        res.confirmationRequired ? this.waitingFor.set(this.form.getRawValue().email) : this.router.navigateByUrl('/'),
       error: (e) => {
         this.busy.set(false);
         this.error.set(apiError(e).message);

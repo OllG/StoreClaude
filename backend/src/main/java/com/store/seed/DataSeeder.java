@@ -338,7 +338,7 @@ public class DataSeeder implements ApplicationRunner {
                          ProductStatus status) {
         String slug = name.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
         var created = productService.create(new ProductRequests.Create(name, description,
-                "https://picsum.photos/seed/" + slug + "/600/400", category, new BigDecimal(price),
+                "https://picsum.photos/seed/" + slug + "/600/400", List.of(category), new BigDecimal(price),
                 new BigDecimal(cost), stock, 5), null);
         productIds.put(name, created.id());
         if (status != null) {

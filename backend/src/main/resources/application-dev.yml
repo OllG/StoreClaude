@@ -7,3 +7,6 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: true
+app:
+  testing:
+    order-steps: true   # buyers can advance their own orders without paying

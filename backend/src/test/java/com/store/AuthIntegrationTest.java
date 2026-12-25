@@ -21,21 +21,16 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void registerCreatesCustomerAndReturnsWorkingToken() throws Exception {
+    void registerCreatesAnUnconfirmedCustomer() throws Exception {
         String email = unique("Jan") + "@Example.com";
-        String body = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(registerBody(email)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.user.role").value("CUSTOMER"))
-                .andExpect(jsonPath("$.user.email").value(email.toLowerCase()))
-                .andExpect(jsonPath("$.user.active").value(true))
-                .andReturn().getResponse().getContentAsString();
-        String token = parse(body).get("token").asString();
-
-        mvc.perform(get("/api/me").header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email").value(email.toLowerCase()));
+                .andExpect(jsonPath("$.confirmationRequired").value(true))
+                .andExpect(jsonPath("$.token").isEmpty());
         User stored = userRepository.findByEmailIgnoreCase(email).orElseThrow();
+        assertThat(stored.getEmail()).isEqualTo(email.toLowerCase());
+        assertThat(stored.isEmailVerified()).isFalse();
         assertThat(stored.getPasswordHash()).startsWith("$2").isNotEqualTo("Passw0rd");
     }
 

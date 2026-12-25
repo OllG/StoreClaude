@@ -16,7 +16,7 @@ import { MatIconModule } from '@angular/material/icon';
     img, .ph { width: 100%; height: 100%; object-fit: cover; display: block; }
     .ph { display: flex; align-items: center; justify-content: center; background: var(--mat-sys-surface-container);
       color: var(--mat-sys-outline); }
-    .ph mat-icon { font-size: 48px; width: 48px; height: 48px; }
+    .ph mat-icon { font-size: 3rem; width: 3rem; height: 3rem; }
   `,
 })
 export class ProductImage {

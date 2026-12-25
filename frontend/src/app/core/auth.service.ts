@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { tap } from 'rxjs';
 import { API_BASE_URL } from './api';
-import { AuthResponse, Role, UserDto } from './models';
+import { AuthResponse, RegisterResponse, Role, UserDto } from './models';
 
 export const ROLE_RANK: Record<Role, number> = { CUSTOMER: 0, EMPLOYEE: 1, MANAGER: 2, ADMIN: 3 };
 const TOKEN_KEY = 'store.token';
@@ -47,8 +47,25 @@ export class AuthService {
 
   register(req: RegisterRequest) {
     return this.http
-      .post<AuthResponse>(`${API_BASE_URL}/auth/register`, req)
-      .pipe(tap((res) => this.setSession(res)));
+      .post<RegisterResponse>(`${API_BASE_URL}/auth/register`, req)
+      .pipe(tap((res) => !res.confirmationRequired && this.setSession(res)));
+  }
+
+  /** The four calls below show their result on the page, so no snackbar. */
+  confirmEmail(token: string) {
+    return this.post('confirm-email', { token });
+  }
+  resendConfirmation(email: string) {
+    return this.post('resend-confirmation', { email });
+  }
+  forgotPassword(email: string) {
+    return this.post('forgot-password', { email });
+  }
+  resetPassword(token: string, password: string) {
+    return this.post('reset-password', { token, password });
+  }
+  private post(path: string, body: object) {
+    return this.http.post<void>(`${API_BASE_URL}/auth/${path}`, body, { headers: { 'X-Silent': '1' } });
   }
 
   /** Ends all other sessions; this one continues with the new token. */

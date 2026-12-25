@@ -6,7 +6,7 @@ import { CartService } from './cart.service';
 import { ProductDto } from './models';
 import { ShopApi } from './shop-api.service';
 
-/** Refreshes the prices and stock stored with the cart, which may be stale in localStorage. */
+/** Refreshes the prices and stock stored with the cart, which may be stale. */
 @Injectable({ providedIn: 'root' })
 export class CartSyncService {
   private readonly api = inject(ShopApi);
