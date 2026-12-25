@@ -1,0 +1,51 @@
+# Backend tests: Testcontainers talks to a dedicated docker:dind sidecar over TCP.
+# Never mount /var/run/docker.sock, and never publish the dind port (unauthenticated TCP API).
+# Run: docker compose -f docker-compose.test.yml run --rm backend-test
+# Then: docker compose -f docker-compose.test.yml down
+services:
+  dind:
+    image: docker:dind
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    networks: [test]
+
+  # A new named volume is root-owned; hand it to the non-root test user once.
+  m2-init:
+    image: alpine:3
+    command: ["chown", "-R", "${UID:-1000}:${GID:-1000}", "/tmp/.m2"]
+    volumes:
+      - store-m2:/tmp/.m2
+    network_mode: none
+
+  backend-test:
+    image: maven:3.9-eclipse-temurin-25
+    user: "${UID:-1000}:${GID:-1000}"
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+      - store-m2:/tmp/.m2
+    environment:
+      HOME: /tmp
+      MAVEN_CONFIG: /tmp/.m2
+      MAVEN_OPTS: -Dmaven.repo.local=/tmp/.m2/repository
+      DOCKER_HOST: tcp://dind:2375
+      TESTCONTAINERS_HOST_OVERRIDE: dind
+    command: ["./mvnw", "-q", "test"]
+    depends_on:
+      m2-init:
+        condition: service_completed_successfully
+      dind:
+        condition: service_healthy
+    networks: [test]
+
+networks:
+  test: {}
+
+volumes:
+  store-m2:

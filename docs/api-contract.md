@@ -1,0 +1,132 @@
+# API contract (backend ⇄ frontend)
+
+Binding for both sides. The business rules live in CLAUDE.md; this file fixes the **shapes**. If a change is needed, update this file in the same change.
+
+## Conventions
+- All paths are under `/api`. JSON in camelCase. Money is a JSON number with 2 decimals (BigDecimal). Timestamps are ISO-8601 UTC strings (`Instant`). Dates are `yyyy-MM-dd`.
+- Auth: `Authorization: Bearer <jwt>`. JWT claims: `sub` = user id, `email`, `role`, `name`.
+- Error body for every 4xx/5xx: `{ "status": 409, "code": "INSUFFICIENT_STOCK", "message": "Only 0 left of \"Desk Lamp\"", "fieldErrors": { "email": "must not be blank" } }`. `fieldErrors` is present only for validation errors (code `VALIDATION_FAILED`, 400).
+  - Codes: `VALIDATION_FAILED` 400, `BAD_CREDENTIALS` 401, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `INSUFFICIENT_STOCK` 409, `INVALID_STATUS_TRANSITION` 409, `EMAIL_TAKEN` 409, `DISCOUNT_OVERLAP` 409, `ACCOUNT_INACTIVE` 403, `BAD_REQUEST` 400, `CONFLICT` 409 (concurrent change, or a new regular price that is not above a current or scheduled fixed-price discount).
+- Page: `{ "content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3 }`. Query params `page` (0-based), `size` (default 20, max 100).
+- Enums:
+  - `Role`: CUSTOMER, EMPLOYEE, MANAGER, ADMIN
+  - `ProductStatus`: ACTIVE, PHASING_OUT, INACTIVE
+  - `StockState`: IN_STOCK, LOW, OUT
+  - `ShipmentMethod`: COURIER, PARCEL_LOCKER, STORE_PICKUP
+  - `OrderStatus`: AWAITING_PAYMENT, IN_REALIZATION, AWAITING_COURIER, SHIPPED, DELIVERED, CANCELLED_AWAITING_REFUND, RETURN_IN_TRANSIT, CANCELLED
+  - `OrderGroup`: ACTIVE (AWAITING_PAYMENT..SHIPPED), CANCELLING (RETURN_IN_TRANSIT, CANCELLED_AWAITING_REFUND), FINISHED (DELIVERED, CANCELLED)
+  - `DiscountType`: PERCENT, PRICE
+  - `Granularity`: DAY, WEEK, MONTH
+
+## DTOs
+```
+UserDto        { id, email, firstName, lastName, phone, role, active, preferredShipmentMethod|null, lastParcelLockerCode|null, createdAt }
+AuthResponse   { token, user: UserDto }
+AddressDto     { id, label, street, city, postalCode, country, isDefault }          // request: same without id
+AddressInput   { street, city, postalCode, country }                                // order snapshot, no id
+ContactDto     { firstName, lastName, email, phone }
+DiscountInfo   { id, type, value, endsAt }
+ProductDto     { id, name, description, imageUrl|null, category, regularPrice, price, discount: DiscountInfo|null,
+                 stock, lowStockThreshold, stockState, status }                     // price = effective price
+AdminProductDto = ProductDto + { costPrice, soldCount, createdAt }
+DiscountDto    { id, productId, productName, type, value, startsAt, endsAt, createdBy (name), active (boolean, now within range) }
+OrderItemDto   { id, productId, productName, quantity, unitPrice, lineTotal, returnedQuantity, restockedQuantity }
+HistoryDto     { status, changedAt, changedBy|null (staff/customer name, null = system/guest), note|null }
+OrderDto       { id, orderNumber, status, group, createdAt, userId|null, contact: ContactDto, shippingAddress: AddressInput|null,
+                 shipmentMethod, parcelLockerCode|null, carrier|null, trackingNumber|null,
+                 items: OrderItemDto[], totalAmount,
+                 paidAt|null, cancellationReason|null, cancelledAt|null, returnTrackingNumber|null, returnReceivedAt|null,
+                 refundAmount|null, refundReference|null, refundedAt|null, history: HistoryDto[] }
+OrderSummaryDto{ id, orderNumber, status, group, createdAt, customerName, email, guest (boolean), totalAmount, itemCount }
+UserDetailDto  { user: UserDto, addresses: AddressDto[], orders: OrderSummaryDto[] }
+StatsDto       { granularity, from, to, buckets: [{ period (date of bucket start), orders, revenue, income }], totals: { orders, revenue, income } }
+```
+Order numbers look like `ST-2026-000123`. Tracking needs both the number and the email (case-insensitive); a mismatch is 404.
+
+## Public
+| Method | Path | Body / params | Returns |
+|---|---|---|---|
+| POST | /auth/register | `{ firstName, lastName, email, phone, password }` (password: any non-empty) | 201 AuthResponse (role CUSTOMER) |
+| POST | /auth/login | `{ email, password }` | AuthResponse; 401 BAD_CREDENTIALS; 403 ACCOUNT_INACTIVE |
+| GET | /products | `q, category, sort (name\|priceAsc\|priceDesc\|newest), page, size` | Page<ProductDto> (ACTIVE + PHASING_OUT only) |
+| GET | /products/categories | | string[] |
+| GET | /products/{id} | | ProductDto; 404 if INACTIVE |
+| GET | /home | | `{ discounted: ProductDto[], popular: ProductDto[] }` |
+| POST | /orders | `{ items: [{ productId, quantity }], contact: ContactDto, shipmentMethod, parcelLockerCode?, address?: AddressInput }` | 201 OrderDto |
+| GET | /orders/track | `number, email` | OrderDto |
+
+`POST /orders` works with or without a token; with a CUSTOMER token the order is linked to the user and the shipment preference is updated (rule 10). COURIER requires `address`; PARCEL_LOCKER requires `parcelLockerCode`; STORE_PICKUP needs neither. Any price fields sent are ignored. New orders start as AWAITING_PAYMENT.
+
+`priceAsc`/`priceDesc` order by the effective price (`price`). `popular` holds up to 8 products by quantity in non-cancelled orders of the last 30 days, so it can be shorter or empty. `POST /orders` accepts at most 50 entries in `items` (400 VALIDATION_FAILED).
+
+## Customer (any logged-in user)
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | /me | | UserDto |
+| PUT | /me | `{ firstName, lastName, phone, preferredShipmentMethod?, lastParcelLockerCode? }` | UserDto |
+| GET | /me/addresses | | AddressDto[] |
+| POST | /me/addresses | AddressDto without id | 201 AddressDto |
+| PUT | /me/addresses/{id} | AddressDto without id | AddressDto |
+| DELETE | /me/addresses/{id} | | 204 |
+| GET | /me/orders | | OrderDto[] newest first |
+| POST | /me/orders/{id}/confirm-delivery | | OrderDto (SHIPPED → DELIVERED only) |
+
+Setting `isDefault: true` on one address clears it on the others. The first address becomes the default.
+
+## Employee+ (`/admin`)
+| Method | Path | Body / params | Returns |
+|---|---|---|---|
+| GET | /admin/orders | `group, status, q (number/email/name), page, size` | Page<OrderSummaryDto> newest first |
+| GET | /admin/orders/{id} | | OrderDto |
+| POST | /admin/orders/{id}/mark-paid | `{ note? }` | OrderDto |
+| PATCH | /admin/orders/{id}/status | `{ status, note? }` | OrderDto. Allowed: IN_REALIZATION→AWAITING_COURIER, AWAITING_COURIER→SHIPPED (needs trackingNumber), SHIPPED→DELIVERED |
+| PATCH | /admin/orders/{id}/shipment | `{ carrier, trackingNumber }` | OrderDto (not after DELIVERED or any cancellation status) |
+| PATCH | /admin/orders/{id}/contact | `{ contact: ContactDto, address?: AddressInput, parcelLockerCode? }` | OrderDto (only before SHIPPED) |
+| POST | /admin/orders/{id}/cancel | `{ reason }` | OrderDto (path from rule 5a) |
+| PATCH | /admin/orders/{id}/return-shipment | `{ returnTrackingNumber }` | OrderDto (RETURN_IN_TRANSIT only) |
+| POST | /admin/orders/{id}/return-received | `{ items: [{ orderItemId, restockQuantity }], note? }` (missing item = full quantity) | OrderDto |
+| POST | /admin/orders/{id}/refund | `{ amount?, reference }` | OrderDto |
+| GET | /admin/users | `q (email/first/last/full name), role, page, size` | Page<UserDto> |
+| GET | /admin/users/{id} | | UserDetailDto |
+| PATCH | /admin/users/{id}/contact | `{ email?, phone? }` | UserDto; 409 EMAIL_TAKEN |
+| GET/POST | /admin/users/{id}/addresses | as /me/addresses | |
+| PUT/DELETE | /admin/users/{id}/addresses/{addressId} | | |
+| GET | /admin/products | `q, status, page, size` | Page<AdminProductDto> (all statuses) |
+| POST | /admin/products/{id}/restock | `{ quantity (>0), note? }` | AdminProductDto |
+
+Changing the contact data or addresses of a non-CUSTOMER account needs ADMIN (403 FORBIDDEN otherwise).
+
+## Manager+
+| Method | Path | Body / params | Returns |
+|---|---|---|---|
+| POST | /admin/products | `{ name, description, imageUrl?, category, regularPrice, costPrice, stock, lowStockThreshold? }` | 201 AdminProductDto |
+| PUT | /admin/products/{id} | same without `stock` | AdminProductDto |
+| PATCH | /admin/products/{id}/status | `{ status }` | AdminProductDto |
+| PATCH | /admin/products/{id}/price | `{ regularPrice }` | AdminProductDto |
+| GET | /admin/discounts | `productId?, activeOnly?` | DiscountDto[] |
+| POST | /admin/discounts | `{ productId, type, value, startsAt, endsAt }` | 201 DiscountDto; 409 DISCOUNT_OVERLAP |
+| PUT | /admin/discounts/{id} | same | DiscountDto |
+| DELETE | /admin/discounts/{id} | | 204 |
+| GET | /admin/stats | `granularity, from, to` (dates; default last 30 days) | StatsDto |
+
+`PUT /admin/products/{id}` and `PATCH .../price` return 409 CONFLICT while a current or scheduled PRICE discount is >= the new regular price.
+
+## Admin
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | /admin/employees | `{ firstName, lastName, email, phone, password, role (EMPLOYEE\|MANAGER\|ADMIN) }` | 201 UserDto |
+| PATCH | /admin/users/{id}/role | `{ role }` | UserDto |
+| PATCH | /admin/users/{id}/active | `{ active }` | UserDto |
+
+An admin cannot change their own role or deactivate themselves (400 BAD_REQUEST).
+
+## Backend implementation notes (orders and stats)
+- `POST /orders`: items with the same `productId` are merged. A missing product is 404 NOT_FOUND; an INACTIVE product or too little stock is 409 INSUFFICIENT_STOCK (message `Only N left of "<name>"`), and the whole order is rolled back. Any logged-in user (not only CUSTOMER) gets the order linked to them and their shipment preference updated; for PARCEL_LOCKER `lastParcelLockerCode` is also updated. `address` is only stored for COURIER, `parcelLockerCode` only for PARCEL_LOCKER.
+- Staff names in `history[].changedBy` are shown only on `/admin/orders*` responses. `POST /orders`, `GET /orders/track` and `/me/orders*` return `changedBy: null` and `note: null` for every entry (`cancellationReason` stays visible).
+- `history` also gets a row without a status change when staff edit shipment, contact or the return tracking number: it repeats the current `status` and carries a `note` (for example "Shipment set: DPD TRK-1"). Group rows by status change if you draw a timeline.
+- `PATCH /admin/orders/{id}/status` to SHIPPED without a tracking number is 409 INVALID_STATUS_TRANSITION. Every rejected transition, including an unknown target such as AWAITING_PAYMENT, is 409 INVALID_STATUS_TRANSITION (payment goes through `mark-paid`).
+- `POST /admin/orders/{id}/return-received`: the body is optional (empty means full quantities). Invalid `orderItemId`, duplicates, or `restockQuantity` outside 0..quantity are 400. `returnedQuantity` is set to the full item quantity, `restockedQuantity` to the restocked part.
+- Cancelling an unpaid or paid-not-shipped order sets `restockedQuantity = quantity` on every item and logs a `stock_deliveries` row with source RETURN.
+- A PHASING_OUT product that became INACTIVE stays INACTIVE when a cancellation or return puts stock back; a manager can set it ACTIVE again.
+- `POST /admin/orders/{id}/refund`: `amount` must be above 0 and at most the order total (400 otherwise); `reference` is required. Only CANCELLED_AWAITING_REFUND accepts it.
+- `GET /admin/stats`: UTC dates. `period` is the first day of the bucket (WEEK starts on Monday, MONTH on the 1st). The first bucket may start before `from` (the week/month that contains it) and counts only orders inside `from..to`. Empty buckets are returned with zeros. Income uses the order's `total_cost` snapshot (= sum of `unit_cost × quantity`). `from > to` or a range over about 10 years is 400.

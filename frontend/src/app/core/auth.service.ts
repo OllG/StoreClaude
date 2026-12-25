@@ -1,0 +1,88 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { tap } from 'rxjs';
+import { API_BASE_URL } from './api';
+import { AuthResponse, Role, UserDto } from './models';
+
+export const ROLE_RANK: Record<Role, number> = { CUSTOMER: 0, EMPLOYEE: 1, MANAGER: 2, ADMIN: 3 };
+const TOKEN_KEY = 'store.token';
+const USER_KEY = 'store.user';
+
+export interface RegisterRequest {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  password: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AuthService {
+  private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+
+  private readonly _token = signal<string | null>(localStorage.getItem(TOKEN_KEY));
+  private readonly _user = signal<UserDto | null>(this.readUser());
+
+  readonly token = this._token.asReadonly();
+  readonly user = this._user.asReadonly();
+  readonly isLoggedIn = computed(() => !!this._token());
+  readonly role = computed<Role | null>(() => this._user()?.role ?? null);
+
+  /** True when the current role is at least `min` (ADMIN > MANAGER > EMPLOYEE > CUSTOMER). */
+  hasRole(min: Role): boolean {
+    const r = this.role();
+    return r !== null && ROLE_RANK[r] >= ROLE_RANK[min];
+  }
+
+  login(email: string, password: string) {
+    return this.http
+      .post<AuthResponse>(`${API_BASE_URL}/auth/login`, { email, password })
+      .pipe(tap((res) => this.setSession(res)));
+  }
+
+  register(req: RegisterRequest) {
+    return this.http
+      .post<AuthResponse>(`${API_BASE_URL}/auth/register`, req)
+      .pipe(tap((res) => this.setSession(res)));
+  }
+
+  logout(redirect = true): void {
+    this._token.set(null);
+    this._user.set(null);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    if (redirect) this.router.navigateByUrl('/');
+  }
+
+  /** Reload the user from GET /me (called at startup and after profile edits). */
+  refresh() {
+    return this.http.get<UserDto>(`${API_BASE_URL}/me`).pipe(tap((u) => this.setUser(u)));
+  }
+
+  /** Called at app startup. A 401 is handled by the error interceptor (logout). */
+  init(): void {
+    if (this._token()) this.refresh().subscribe({ error: () => undefined });
+  }
+
+  setUser(u: UserDto): void {
+    this._user.set(u);
+    localStorage.setItem(USER_KEY, JSON.stringify(u));
+  }
+
+  private setSession(res: AuthResponse): void {
+    this._token.set(res.token);
+    localStorage.setItem(TOKEN_KEY, res.token);
+    this.setUser(res.user);
+  }
+
+  private readUser(): UserDto | null {
+    try {
+      const raw = localStorage.getItem(USER_KEY);
+      return raw ? (JSON.parse(raw) as UserDto) : null;
+    } catch {
+      return null;
+    }
+  }
+}

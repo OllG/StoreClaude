@@ -1,0 +1,134 @@
+import { test, expect } from '../support/fixtures';
+import { Api, createProduct, uid } from '../support/api';
+import { ACCOUNTS } from '../support/accounts';
+
+test.describe('manager', () => {
+  test.use({ storageState: '.auth/manager.json' });
+
+  test('adds a product via the UI', async ({ page, manager }) => {
+    const name = `UI Product ${uid()}`;
+    await page.goto('/admin/products');
+    await page.getByTestId('product-add').click();
+    await page.getByTestId('product-input-name').fill(name);
+    await page.getByTestId('product-input-description').fill('Added by e2e');
+    await page.getByTestId('product-input-category').fill('E2E');
+    await page.getByTestId('product-input-price').fill('42.5');
+    await page.getByTestId('product-input-cost').fill('20');
+    await page.getByTestId('product-input-stock').fill('8');
+    await page.getByTestId('product-save').click();
+    await page.getByTestId('products-search').fill(name);
+    await page.getByTestId('products-search-submit').click();
+    const row = page.locator(`[data-product-name="${name}"]`);
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId('product-row-stock')).toHaveText('8');
+    await expect(row.getByTestId('product-row-status')).toContainText('ACTIVE');
+  });
+
+  test('sets a discount via the UI and sees it on the home page', async ({ page, manager }) => {
+    const product = await createProduct(manager, { price: 100, stock: 10 });
+    const fmt = (d: Date) => d.toISOString().slice(0, 16);
+    const now = Date.now();
+    await page.goto('/admin/discounts');
+    await page.getByTestId('discount-add').click();
+    await page.getByTestId('discount-product').click();
+    await page.getByTestId(`discount-product-option-${product.id}`).click();
+    await page.getByTestId('discount-type').click();
+    await page.getByTestId('discount-type-PERCENT').click();
+    await page.getByTestId('discount-value').fill('25');
+    await page.getByTestId('discount-starts-at').fill(fmt(new Date(now - 86_400_000)));
+    await page.getByTestId('discount-ends-at').fill(fmt(new Date(now + 7 * 86_400_000)));
+    await page.getByTestId('discount-save').click();
+    await expect(page.locator(`[data-testid^="discount-row-"][data-product-name="${product.name}"]`)).toBeVisible();
+
+    await page.goto('/');
+    const card = page.getByTestId('home-discounted').getByTestId(`product-card-${product.id}`);
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId('discount-badge')).toBeVisible();
+    await expect(card.getByTestId('product-price')).toContainText('75');
+    await expect(card.getByTestId('product-regular-price')).toContainText('100');
+  });
+
+  test('phases out a product', async ({ page, manager }) => {
+    const product = await createProduct(manager, { stock: 4 });
+    await page.goto('/admin/products');
+    await page.getByTestId('products-search').fill(product.name);
+    await page.getByTestId('products-search-submit').click();
+    const row = page.getByTestId(`product-row-${product.id}`);
+    await row.getByTestId('product-status').click();
+    await page.getByTestId('status-select').click();
+    await page.getByTestId('status-option-PHASING_OUT').click();
+    await page.getByTestId('status-confirm').click();
+    await expect(row).toHaveAttribute('data-status', 'PHASING_OUT');
+    // still sold in the shop
+    expect((await manager.get(`/api/products/${product.id}`)).status).toBe('PHASING_OUT');
+  });
+
+  test('stats page renders tiles and both charts', async ({ page }) => {
+    await page.goto('/admin/stats');
+    for (const t of ['stats-tile-orders', 'stats-tile-revenue', 'stats-tile-income']) {
+      await expect(page.getByTestId(t)).toBeVisible();
+    }
+    await expect(page.getByTestId('chart-orders').locator('canvas')).toBeVisible();
+    await expect(page.getByTestId('chart-money').locator('canvas')).toBeVisible();
+    await page.getByTestId('stats-granularity-WEEK').click();
+    await expect(page.getByTestId('chart-orders').locator('canvas')).toBeVisible();
+  });
+});
+
+test.describe('admin', () => {
+  test.use({ storageState: '.auth/admin.json' });
+
+  test('creates an employee who logs in and sees only the employee menu', async ({ page, browser }) => {
+    const email = `emp-${uid()}@store.local`;
+    await page.goto('/admin/users');
+    await page.getByTestId('employee-add').click();
+    await page.getByTestId('employee-first-name').fill('Ewa');
+    await page.getByTestId('employee-last-name').fill('Pracownik');
+    await page.getByTestId('employee-email').fill(email);
+    await page.getByTestId('employee-phone').fill('777888999');
+    await page.getByTestId('employee-password').fill('emp-pass');
+    await page.getByTestId('employee-role').click();
+    await page.getByTestId('employee-role-option-EMPLOYEE').click();
+    await page.getByTestId('employee-save').click();
+    await expect(page.getByTestId('employee-form')).toBeHidden();
+
+    // logged out: contexts otherwise inherit the admin storageState of test.use
+    const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const p = await ctx.newPage();
+    await p.goto('/login');
+    await p.getByTestId('login-email').fill(email);
+    await p.getByTestId('login-password').fill('emp-pass');
+    await p.getByTestId('login-submit').click();
+    await expect(p).not.toHaveURL(/\/login/);
+    await expect(p.getByTestId('nav-account-menu')).toBeVisible();
+    await p.goto('/admin');
+    await expect(p.getByTestId('admin-menu')).toBeVisible();
+    for (const id of ['orders', 'customers', 'restock']) await expect(p.getByTestId(`admin-menu-${id}`)).toBeVisible();
+    for (const id of ['products', 'discounts', 'stats', 'users']) await expect(p.getByTestId(`admin-menu-${id}`)).toHaveCount(0);
+    await ctx.close();
+  });
+});
+
+for (const role of ['customer', 'employee'] as const) {
+  test.describe(`role guard: ${role}`, () => {
+    test.use({ storageState: `.auth/${role}.json` });
+
+    for (const path of ['/admin/stats', '/admin/users']) {
+      test(`${path} redirects to the home page`, async ({ page, baseURL }) => {
+        await page.goto(path);
+        await expect(page).toHaveURL(new URL('/', baseURL).href);
+        await expect(page.getByTestId('home-all-products')).toBeVisible();
+      });
+    }
+
+    test('API returns 403 on manager/admin endpoints', async ({ baseURL }) => {
+      const api = await Api.login(baseURL!, ACCOUNTS[role].email, ACCOUNTS[role].password);
+      expect(await api.status('/api/admin/stats')).toBe(403);
+      expect(await api.status('/api/admin/discounts')).toBe(403);
+      const r = await api.ctx.patch('/api/admin/users/1/role', { data: { role: 'ADMIN' } });
+      expect(r.status()).toBe(403);
+      if (role === 'customer') expect(await api.status('/api/admin/orders')).toBe(403);
+      await api.dispose();
+    });
+  });
+}

@@ -1,0 +1,4 @@
+# Dev profile: seed data (com.store.seed.DataSeeder) runs here.
+logging:
+  level:
+    com.store: DEBUG

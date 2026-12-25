@@ -1,0 +1,52 @@
+import { Component, inject, input, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { OrderDto } from '../core/models';
+import { ShopApi } from '../core/shop-api.service';
+import { OrderView } from '../shared/order-view';
+
+@Component({
+  selector: 'app-track',
+  imports: [ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, OrderView],
+  template: `
+    <h1>Track your order</h1>
+    <form [formGroup]="form" (ngSubmit)="submit()" class="form" data-testid="track-form">
+      <mat-form-field><mat-label>Order number</mat-label><input matInput formControlName="number" placeholder="ST-2026-000123" data-testid="track-number" /></mat-form-field>
+      <mat-form-field><mat-label>Email</mat-label><input matInput type="email" formControlName="email" data-testid="track-email" /></mat-form-field>
+      <button mat-flat-button type="submit" [disabled]="form.invalid" data-testid="track-submit">Track</button>
+    </form>
+    @if (notFound()) { <p class="error" role="alert" data-testid="track-not-found">No order found for this number and email.</p> }
+    @if (order(); as o) { <app-order-view [order]="o" /> }
+  `,
+  styles: `.form { display: flex; flex-direction: column; max-width: 400px; } .error { color: var(--mat-sys-error); }`,
+})
+export class TrackOrder {
+  private readonly api = inject(ShopApi);
+  /** Prefill from `?number=&email=` (used by the confirmation page). */
+  readonly number = input<string>();
+  readonly email = input<string>();
+  protected readonly order = signal<OrderDto | null>(null);
+  protected readonly notFound = signal(false);
+  protected readonly form = inject(FormBuilder).nonNullable.group({
+    number: ['', Validators.required],
+    email: ['', [Validators.required, Validators.email]],
+  });
+
+  ngOnInit(): void {
+    this.form.patchValue({ number: this.number() ?? '', email: this.email() ?? '' });
+    if (this.form.valid) this.submit();
+  }
+
+  protected submit(): void {
+    if (this.form.invalid) return;
+    const { number, email } = this.form.getRawValue();
+    this.order.set(null);
+    this.notFound.set(false);
+    this.api.track(number.trim(), email.trim()).subscribe({
+      next: (o) => this.order.set(o),
+      error: () => this.notFound.set(true),
+    });
+  }
+}
