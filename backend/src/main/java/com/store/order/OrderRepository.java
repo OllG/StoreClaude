@@ -26,7 +26,24 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findForUpdate(@Param("id") long id);
 
-    long countByContactEmailAndStatus(String contactEmail, OrderStatus status);
+    /** Guest orders only: an account has its own limit. */
+    long countByUserIsNullAndContactEmailAndStatus(String contactEmail, OrderStatus status);
+
+    long countByUserIdAndStatus(Long userId, OrderStatus status);
+
+    long countByUserIsNullAndClientIpAndStatus(String clientIp, OrderStatus status);
+
+    /** Pieces held by the unpaid orders from one address. */
+    @Query("""
+            select coalesce(sum(i.quantity), 0) from OrderItem i
+            where i.order.clientIp = :ip and i.order.status = com.store.order.OrderStatus.AWAITING_PAYMENT""")
+    long reservedPieces(@Param("ip") String clientIp);
+
+    /** Pieces held by the unpaid orders of one account. */
+    @Query("""
+            select coalesce(sum(i.quantity), 0) from OrderItem i
+            where i.order.user.id = :userId and i.order.status = com.store.order.OrderStatus.AWAITING_PAYMENT""")
+    long reservedPiecesOfUser(@Param("userId") long userId);
 
     /** Unpaid orders whose payment deadline has passed. */
     @Query("""

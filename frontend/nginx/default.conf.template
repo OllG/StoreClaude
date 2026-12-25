@@ -1,0 +1,73 @@
+# One visitor = one IPv4 address or one IPv6 /64 network, because an IPv6 connection owns the whole /64.
+# If "::" hides part of the prefix, only the part before it counts, which is stricter.
+map $remote_addr $visitor {
+  default $remote_addr;
+  "~^(?<net>[0-9a-f]+:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+):" $net;
+  "~^(?<short>[0-9a-f:]*?)::" "${short}::";
+}
+
+# Limits per visitor IP, against password guessing, mass sign-up, fake orders and order number guessing.
+limit_req_zone $visitor zone=login:1m rate=${RATE_LOGIN};
+limit_req_zone $visitor zone=register:1m rate=${RATE_REGISTER};
+limit_req_zone $visitor zone=order:1m rate=${RATE_ORDER};
+limit_req_zone $visitor zone=track:1m rate=${RATE_TRACK};
+limit_req_status 429;
+
+# Behind the tunnel every request comes from one address; take the visitor's from Cloudflare, but only from the tunnel.
+set_real_ip_from ${TRUSTED_PROXY};
+real_ip_header CF-Connecting-IP;
+
+server {
+  listen 8080;
+  server_name _;
+  root /usr/share/nginx/html;
+  index index.html;
+
+  server_tokens off;
+  client_max_body_size 256k;
+
+  # Styles need 'unsafe-inline' (Angular Material); scripts do not. Product images may come from any https host.
+  add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+  # Browsers ignore this over plain http, so it only takes effect on a public https address.
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  add_header X-Frame-Options DENY always;
+  add_header X-Content-Type-Options nosniff always;
+  add_header Referrer-Policy same-origin always;
+
+  resolver 127.0.0.11 valid=10s ipv6=off;
+
+  error_page 429 @too_many;
+  location @too_many {
+    internal;
+    default_type application/json;
+    return 429 '{"status":429,"code":"TOO_MANY_REQUESTS","message":"Too many requests. Please wait a minute and try again"}';
+  }
+
+  location /api/ {
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/auth/login {
+    limit_req zone=login burst=10 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/me/password {
+    limit_req zone=login burst=10 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/auth/register {
+    limit_req zone=register burst=5 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/orders {
+    limit_req zone=order burst=5 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+  location = /api/orders/track {
+    limit_req zone=track burst=10 nodelay;
+    include /etc/nginx/api_proxy.conf;
+  }
+
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+}

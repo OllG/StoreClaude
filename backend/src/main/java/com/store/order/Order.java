@@ -75,6 +75,9 @@ public class Order {
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_method", nullable = false)
     private PaymentMethod paymentMethod;
+    /** Visitor address, only while unpaid; for the per-address limits. Never returned by the API. */
+    @Column(name = "client_ip")
+    private String clientIp;
     /** While unpaid, the order is cancelled automatically after this moment. */
     @Column(name = "payment_due_at")
     private Instant paymentDueAt;

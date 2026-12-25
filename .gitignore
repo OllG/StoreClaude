@@ -1,4 +1,6 @@
 .env
+# Mail account and app password
+mail.env
 backend/target/
 frontend/node_modules/
 frontend/dist/

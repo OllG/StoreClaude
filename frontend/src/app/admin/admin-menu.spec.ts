@@ -5,7 +5,7 @@ describe('menuFor', () => {
   it('employee', () => expect(paths('EMPLOYEE')).toEqual(['orders', 'customers', 'restock']));
   it('manager adds products, discounts, stats', () =>
     expect(paths('MANAGER')).toEqual(['orders', 'customers', 'restock', 'products', 'discounts', 'stats']));
-  it('admin adds users', () => expect(paths('ADMIN')).toContain('users'));
+  it('admin adds users', () => expect(paths('ADMIN')).toEqual(expect.arrayContaining(['users', 'limits'])));
   it('customer and anonymous see nothing', () => {
     expect(paths('CUSTOMER')).toEqual([]);
     expect(paths(null)).toEqual([]);

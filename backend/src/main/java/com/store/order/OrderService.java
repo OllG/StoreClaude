@@ -2,6 +2,7 @@ package com.store.order;
 
 import com.store.common.AddressInput;
 import com.store.common.AuditService;
+import com.store.common.ClientIp;
 import com.store.common.BadRequestException;
 import com.store.common.ConflictException;
 import com.store.common.ContactDto;
@@ -33,6 +34,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -52,7 +54,6 @@ public class OrderService {
 
     static final int MAX_PER_PRODUCT = 10;
     static final int MAX_UNITS_PER_ORDER = 50;
-    static final int MAX_UNPAID_PER_EMAIL = 5;
 
     private final OrderRepository orders;
     private final ProductRepository products;
@@ -64,10 +65,12 @@ public class OrderService {
     private final OrderProperties properties;
     private final OrderNumberGenerator numbers;
     private final AuditService audit;
+    private final OrderLimitsService limits;
+    private final ApplicationEventPublisher events;
 
     public OrderService(OrderRepository orders, ProductRepository products, ProductService productService,
                         StockDeliveryRepository deliveries, UserRepository users, EntityManager em, Clock clock,
-                        OrderProperties properties, OrderNumberGenerator numbers, AuditService audit) {
+                        OrderProperties properties, OrderNumberGenerator numbers, AuditService audit, OrderLimitsService limits, ApplicationEventPublisher events) {
         this.orders = orders;
         this.products = products;
         this.productService = productService;
@@ -78,12 +81,14 @@ public class OrderService {
         this.properties = properties;
         this.numbers = numbers;
         this.audit = audit;
+        this.limits = limits;
+        this.events = events;
     }
 
     // ================= public / customer =================
 
     /** Places an order. userId is the logged-in user (any role) or null for a guest. Returns the public view. */
-    public OrderDto place(OrderRequests.Place req, Long userId) {
+    public OrderDto place(OrderRequests.Place req, Long userId, String ip) {
         validateShipment(req.shipmentMethod(), req.parcelLockerCode(), req.address());
 
         // Merge duplicate products, sorted by id: concurrent orders lock product rows in the same order.
@@ -102,13 +107,9 @@ public class OrderService {
             throw new BadRequestException("You can order at most " + MAX_UNITS_PER_ORDER + " pieces in one order");
         }
         String email = req.contact().email().trim().toLowerCase(Locale.ROOT);
-        // One order at a time per email until commit, so parallel requests cannot get past the limit.
-        em.createNativeQuery("select 1 from pg_advisory_xact_lock(hashtext(:email))")
-                .setParameter("email", email).getSingleResult();
-        if (orders.countByContactEmailAndStatus(email, OrderStatus.AWAITING_PAYMENT) >= MAX_UNPAID_PER_EMAIL) {
-            throw new ConflictException("TOO_MANY_UNPAID_ORDERS",
-                    "There are already " + MAX_UNPAID_PER_EMAIL + " unpaid orders for this email; please pay for one first");
-        }
+        requireEmailNotOfAnotherAccount(email, userId);
+        String network = ip == null ? null : ClientIp.network(ip);
+        requireWithinUnpaidLimits(userId, email, network, wanted.values().stream().mapToInt(Integer::intValue).sum());
         Map<Long, Product> byId = new HashMap<>();
         products.findAllById(wanted.keySet()).forEach(p -> byId.put(p.getId(), p));
         for (Long id : wanted.keySet()) {
@@ -162,8 +163,9 @@ public class OrderService {
         order.setTotalAmount(total);
         order.setTotalCost(totalCost);
         order.setStatus(OrderStatus.AWAITING_PAYMENT);
-        order.setPaymentMethod(req.paymentMethod());
-        order.setPaymentDueAt(now.plus(properties.expiryFor(req.paymentMethod())));
+        order.setPaymentMethod(PaymentMethod.FAST);
+        order.setClientIp(network);
+        order.setPaymentDueAt(now.plus(properties.paymentExpiry()));
         order.setCreatedAt(now);
         order.setUpdatedAt(now);
         order.setOrderNumber(numbers.next(now.atZone(ZoneOffset.UTC).getYear()));
@@ -176,7 +178,11 @@ public class OrderService {
                 user.setLastParcelLockerCode(order.getParcelLockerCode());
             }
         }
-        return OrderDto.from(orders.saveAndFlush(order), false);
+        OrderDto placed = OrderDto.from(orders.saveAndFlush(order), false);
+        if (ip != null) { // not for the mock orders of the seeder
+            events.publishEvent(new OrderPlaced(email, placed));
+        }
+        return placed;
     }
 
     /** Order tracking for guests: needs the order number and the email; a mismatch is a plain 404. */
@@ -289,6 +295,10 @@ public class OrderService {
         }
         String before = delivery(o);
         ContactDto c = req.contact();
+        String newEmail = c.email().trim().toLowerCase(Locale.ROOT);
+        if (!newEmail.equals(o.getContactEmail())) {
+            requireEmailNotOfAnotherAccount(newEmail, o.getUser() == null ? null : o.getUser().getId());
+        }
         o.setContactFirstName(c.firstName().trim());
         o.setContactLastName(c.lastName().trim());
         o.setContactEmail(c.email().trim().toLowerCase(Locale.ROOT));
@@ -461,6 +471,7 @@ public class OrderService {
     }
 
     private void move(Order o, OrderStatus to, Long actorId, String note) {
+        o.setClientIp(null); // only unpaid orders keep it, and no order becomes unpaid again
         o.setStatus(to);
         record(o, to, actorId, note);
     }
@@ -505,6 +516,59 @@ public class OrderService {
         o.setShipCity(a.city().trim());
         o.setShipPostalCode(a.postalCode().trim());
         o.setShipCountry(a.country().trim());
+    }
+
+    private void requireEmailNotOfAnotherAccount(String email, Long ownerId) {
+        if (users.findByEmail(email).filter(u -> !u.getId().equals(ownerId)).isPresent()) {
+            throw new ConflictException("EMAIL_TAKEN", "This email is already used by an account. "
+                    + "Log in to that account or use a different email");
+        }
+    }
+
+    /**
+     * Unpaid orders hold stock, so they are limited: guests per email and per visitor address, accounts per user,
+     * so one person can have both at once. Reserved pieces are limited per account, and per address over all orders. ip is null for orders
+     * that did not come through the site (the seeder). The advisory locks last until commit, so parallel requests
+     * are counted one by one; address first, then email or user, so two requests cannot deadlock.
+     */
+    private void requireWithinUnpaidLimits(Long userId, String email, String ip, int pieces) {
+        OrderLimits max = limits.get();
+        if (ip != null) {
+            advisoryLock(1, ip);
+        }
+        OrderStatus unpaid = OrderStatus.AWAITING_PAYMENT;
+        if (userId != null) {
+            advisoryLock(3, userId.toString());
+            if (orders.countByUserIdAndStatus(userId, unpaid) >= max.maxUnpaidPerUser()) {
+                throw tooManyUnpaid(max.maxUnpaidPerUser(), "on your account");
+            }
+            if (orders.reservedPiecesOfUser(userId) + pieces > max.maxReservedPiecesPerUser()) {
+                throw new ConflictException("TOO_MANY_RESERVED_PIECES", "Unpaid orders on your account can hold at most "
+                        + max.maxReservedPiecesPerUser() + " pieces; order fewer or pay for an earlier order first");
+            }
+        } else {
+            advisoryLock(2, email);
+            if (orders.countByUserIsNullAndContactEmailAndStatus(email, unpaid) >= max.maxUnpaidPerEmail()) {
+                throw tooManyUnpaid(max.maxUnpaidPerEmail(), "for this email");
+            }
+            if (ip != null && orders.countByUserIsNullAndClientIpAndStatus(ip, unpaid) >= max.maxUnpaidPerIp()) {
+                throw tooManyUnpaid(max.maxUnpaidPerIp(), "from your network");
+            }
+        }
+        if (ip != null && orders.reservedPieces(ip) + pieces > max.maxReservedPiecesPerIp()) {
+            throw new ConflictException("TOO_MANY_RESERVED_PIECES", "Unpaid orders from your network can hold at most "
+                    + max.maxReservedPiecesPerIp() + " pieces; order fewer or pay for an earlier order first");
+        }
+    }
+
+    private static ConflictException tooManyUnpaid(int max, String where) {
+        return new ConflictException("TOO_MANY_UNPAID_ORDERS",
+                "There are already " + max + " unpaid orders " + where + "; please pay for one first");
+    }
+
+    private void advisoryLock(int space, String key) {
+        em.createNativeQuery("select 1 from pg_advisory_xact_lock(:space, hashtext(:key))")
+                .setParameter("space", space).setParameter("key", key).getSingleResult();
     }
 
     /** Contact and destination, for the audit log. */

@@ -13,7 +13,9 @@ Scheme: kebab-case; ids/enums as suffix (`product-card-12`, `shipment-method-PAR
 
 ## Cart / checkout
 - Cart: `cart-empty`, `cart-table`, `cart-item-<productId>` rows with `cart-item-name`, `cart-item-price`, `cart-item-quantity` (input), `cart-item-total`, `cart-item-remove`; `cart-total`, `go-to-checkout`, `cart-clear`.
-- Checkout: `checkout-form`, `checkout-first-name`, `checkout-last-name`, `checkout-email`, `checkout-phone`, `shipment-method-group`, `shipment-method-COURIER|PARCEL_LOCKER|STORE_PICKUP` (mat-radio-button; click it), `saved-address-select`, `saved-address-option-<id>`, `checkout-street`, `checkout-postal-code`, `checkout-city`, `checkout-country`, `checkout-locker-code`, `payment-method-group`, `payment-method-FAST|BANK_TRANSFER` (required, none preselected), `checkout-pickup-info`, `checkout-summary`, `checkout-summary-item`, `checkout-total`, `checkout-error` (e.g. 409 message), `checkout-back-to-cart`, `place-order`, `checkout-empty`.
+- Checkout: `checkout-form`, `checkout-first-name`, `checkout-last-name`, `checkout-email`, `checkout-phone`, `shipment-method-group`, `shipment-method-COURIER|PARCEL_LOCKER|STORE_PICKUP` (mat-radio-button; click it), `saved-address-select`, `saved-address-option-<id>`, `checkout-street`, `checkout-postal-code`, `checkout-city`, `checkout-country`, `checkout-locker-code`, `checkout-pickup-info`, `checkout-summary`, `checkout-summary-item`, `checkout-total`, `checkout-error` (e.g. 409 message), `checkout-back-to-cart`, `place-order`, `checkout-empty`.
+- Checkout also: `checkout-payment` (note), `checkout-login` (instead of `checkout-back-to-cart` when the email belongs to an account).
+- Order limits (`/admin/limits`, admin): `admin-menu-limits`, `limits-form`, `limit-unpaid-email`, `limit-unpaid-user`, `limit-unpaid-ip`, `limit-pieces-ip`, `limit-pieces-user`, `limits-save`, `limits-load-error`, `limits-retry`.
 - Confirmation (`/order-confirmation/:number`): `confirmation-order-number`, `confirmation-payment-due`, `confirmation-track-link`, `confirmation-continue`.
 
 ## Tracking (`/track`, prefilled from the router state by the confirmation page)

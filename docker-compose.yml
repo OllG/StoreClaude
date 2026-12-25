@@ -26,6 +26,10 @@ services:
       # Creates the first admin when there is none (not used with the dev profile)
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    # Mail account for order confirmations; optional and ignored by git (see mail.env.example)
+    env_file:
+      - path: mail.env
+        required: false
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

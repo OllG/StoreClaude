@@ -26,7 +26,7 @@ public final class OrderRequests {
 
     public record Place(@NotEmpty @Size(max = 50) @Valid List<@NotNull Item> items, @NotNull @Valid ContactDto contact,
                         @NotNull ShipmentMethod shipmentMethod, @Size(max = 100) String parcelLockerCode,
-                        @Valid AddressInput address, @NotNull PaymentMethod paymentMethod) {
+                        @Valid AddressInput address) {
     }
 
     /** In the body, not the URL, so emails and order numbers stay out of access logs and browser history. */

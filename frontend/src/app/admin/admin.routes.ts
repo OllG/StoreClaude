@@ -18,6 +18,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'products', title: 'Products', canActivate: [roleGuard('MANAGER')], loadComponent: () => import('./products').then((m) => m.Products) },
       { path: 'discounts', title: 'Discounts', canActivate: [roleGuard('MANAGER')], loadComponent: () => import('./discounts').then((m) => m.Discounts) },
       { path: 'stats', title: 'Stats', canActivate: [roleGuard('MANAGER')], loadComponent: () => import('./stats').then((m) => m.Stats) },
+      { path: 'limits', title: 'Order limits', canActivate: [roleGuard('ADMIN')], loadComponent: () => import('./order-limits').then((m) => m.OrderLimitsPage) },
       { path: 'users', title: 'Users & roles', canActivate: [roleGuard('ADMIN')], loadComponent: () => import('./users').then((m) => m.Users) },
     ],
   },

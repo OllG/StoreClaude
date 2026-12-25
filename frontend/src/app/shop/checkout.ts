@@ -10,7 +10,7 @@ import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { CartSyncService } from '../core/cart-sync.service';
 import { CartService } from '../core/cart.service';
-import { AddressDto, CreateOrderRequest, PaymentMethod, ShipmentMethod } from '../core/models';
+import { AddressDto, CreateOrderRequest, ShipmentMethod } from '../core/models';
 import { ShopApi } from '../core/shop-api.service';
 import { apiError } from '../shared/util';
 
@@ -71,11 +71,7 @@ import { apiError } from '../shared/util';
         }
 
         <h2>Payment</h2>
-        <mat-radio-group formControlName="paymentMethod" class="methods" data-testid="payment-method-group">
-          <mat-radio-button value="FAST" data-testid="payment-method-FAST">Fast payment (pay within 24 hours)</mat-radio-button>
-          <mat-radio-button value="BANK_TRANSFER" data-testid="payment-method-BANK_TRANSFER">Bank transfer (pay within 72 hours)</mat-radio-button>
-        </mat-radio-group>
-        <p>Unpaid orders are cancelled automatically after that time.</p>
+        <p data-testid="checkout-payment">Fast payment. Unpaid orders are cancelled automatically after 24 hours.</p>
 
         <h2>Summary</h2>
         <ul data-testid="checkout-summary">
@@ -87,7 +83,12 @@ import { apiError } from '../shared/util';
 
         @if (error(); as e) {
           <p class="error" role="alert" data-testid="checkout-error">{{ e }}
-            <a routerLink="/cart" data-testid="checkout-back-to-cart">Fix your cart</a></p>
+            @if (errorCode() === 'EMAIL_TAKEN') {
+              <a routerLink="/login" data-testid="checkout-login">Log in</a>
+            } @else if (cartCanFix.includes(errorCode())) {
+              <a routerLink="/cart" data-testid="checkout-back-to-cart">Fix your cart</a>
+            }
+          </p>
         }
         <button mat-flat-button type="submit" [disabled]="form.invalid || busy()" data-testid="place-order">Place order</button>
       </form>
@@ -112,6 +113,9 @@ export class Checkout {
   protected readonly selectedAddressId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  protected readonly errorCode = signal('');
+  /** Errors that changing the cart can solve. */
+  protected readonly cartCanFix = ['INSUFFICIENT_STOCK', 'TOO_MANY_RESERVED_PIECES', 'BAD_REQUEST', 'NOT_FOUND'];
 
   protected readonly form = this.fb.nonNullable.group({
     firstName: ['', Validators.required],
@@ -119,7 +123,6 @@ export class Checkout {
     email: ['', [Validators.required, Validators.email]],
     phone: ['', Validators.required],
     shipmentMethod: ['COURIER' as ShipmentMethod, Validators.required],
-    paymentMethod: ['' as PaymentMethod | '', Validators.required],
     parcelLockerCode: [''],
     address: this.fb.nonNullable.group({
       street: [''],
@@ -180,7 +183,6 @@ export class Checkout {
       items: this.cart.items().map((i) => ({ productId: i.productId, quantity: i.quantity })),
       contact: { firstName: v.firstName, lastName: v.lastName, email: v.email, phone: v.phone },
       shipmentMethod: v.shipmentMethod,
-      paymentMethod: v.paymentMethod as PaymentMethod, // required, so never '' here
       parcelLockerCode: v.shipmentMethod === 'PARCEL_LOCKER' ? v.parcelLockerCode : null,
       address: v.shipmentMethod === 'COURIER' ? v.address : null,
     };
@@ -194,7 +196,9 @@ export class Checkout {
       },
       error: (e) => {
         this.busy.set(false);
-        this.error.set(apiError(e).message);
+        const { code, message } = apiError(e);
+        this.errorCode.set(code);
+        this.error.set(message);
       },
     });
   }

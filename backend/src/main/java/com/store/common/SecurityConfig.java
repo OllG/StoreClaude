@@ -70,7 +70,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/admin/products/*").hasRole("MANAGER")
                         .requestMatchers(HttpMethod.PATCH, "/api/admin/products/*/status",
                                 "/api/admin/products/*/price").hasRole("MANAGER")
-                        .requestMatchers("/api/admin/employees").hasRole("ADMIN")
+                        .requestMatchers("/api/admin/employees", "/api/admin/settings/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/admin/users/*/role", "/api/admin/users/*/active")
                         .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/admin/users/*/reset-password")

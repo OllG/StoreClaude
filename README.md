@@ -12,7 +12,9 @@ Spring Boot API with PostgreSQL, and an Angular single-page app served by nginx,
 - **Stock safety:** stock is decremented with one atomic conditional `UPDATE`, so the last copy of a product cannot be sold twice. An order that would oversell gets HTTP 409 and is rolled back.
 - **Server-side prices:** the server applies active discounts. Prices sent by the client are ignored.
 - **Order tracking:** by a random order number and the email. It shows no name, address or phone.
-- **Payment deadline:** unpaid orders are cancelled and their stock returned after 24 hours (fast payment) or 72 hours (bank transfer). There is no payment gateway; staff confirm payments by hand.
+- **Payment deadline:** unpaid orders are cancelled and their stock returned after 24 hours. There is no payment gateway; staff confirm payments by hand.
+- **Unpaid-order limits:** guests can have 2 per email and 2 per IP address, a registered account 2 orders with 20 reserved pieces, and one IP address can hold 50 reserved pieces in total; an admin can change these under "Order limits". Everyone behind one address shares its limits, including all browsers on the machine running Docker.
+- **Account emails:** an email that belongs to an account can only be used by that account.
 - **Customer account:** profile, addresses, order history, and "Confirm delivery".
 - **Staff panel:** orders, payments, shipping, cancellations, returns, refunds, customers, restocking, products, discounts, stats charts (orders, revenue and income by day, week or month), and user and role management.
 
@@ -73,7 +75,7 @@ Roles are hierarchical: ADMIN > MANAGER > EMPLOYEE > CUSTOMER. Each higher role 
 | CUSTOMER | Guest rights, plus profile, saved addresses, order history, confirm delivery |
 | EMPLOYEE | See orders and customers. Mark paid, change status, add carrier and tracking number. Cancel orders, record returns and refunds. Restock after delivery. Correct customer contact details, and order contact details before shipping |
 | MANAGER | Add products, deactivate or phase out products, change regular prices, set discounts, view stats charts |
-| ADMIN | Everything above, plus create employee accounts, assign roles, activate or deactivate accounts, reset passwords. Only an ADMIN can see or edit staff accounts |
+| ADMIN | Everything above, plus create employee accounts, assign roles, activate or deactivate accounts, reset passwords, change the unpaid-order limits. Only an ADMIN can see or edit staff accounts |
 
 Authentication is stateless JWT with the role in its claims. Passwords are BCrypt-hashed. New passwords need at least 8 characters (12 for staff) with a lowercase letter, a capital letter and a digit. The seeded accounts are an exception. Passwords chosen by an admin must be changed at the first login, and changing a password ends all other sessions.
 
@@ -140,7 +142,7 @@ Orders. Seeded orders have fixed numbers (oldest first); all other orders get ra
 | 16 | ST-2026-000016 | michal.zielinski@example.com | IN_REALIZATION | none |
 | 17 | ST-2026-000017 | pawel.wojcik@example.pl (guest) | AWAITING_PAYMENT | none |
 
-Guest orders have no account. Track them with the order number and email. Orders 1 to 17 cover the cases of the seed data as follows: customer 1 has 2 DELIVERED and 1 SHIPPED, customer 2 has 2 DELIVERED, customer 3 has 1 IN_REALIZATION, and the guests have 1 DELIVERED (#7), 1 SHIPPED (#14) and 1 AWAITING_PAYMENT (#17). The other orders add data for the charts. Orders #16 and #17 hold stock but are not finished. #17 is an unpaid bank transfer, so it is cancelled automatically about 2 to 3 days after seeding.
+Guest orders have no account. Track them with the order number and email. Orders 1 to 17 cover the cases of the seed data as follows: customer 1 has 2 DELIVERED and 1 SHIPPED, customer 2 has 2 DELIVERED, customer 3 has 1 IN_REALIZATION, and the guests have 1 DELIVERED (#7), 1 SHIPPED (#14) and 1 AWAITING_PAYMENT (#17). The other orders add data for the charts. Orders #16 and #17 hold stock but are not finished. #17 is unpaid and dated one hour before seeding, so it is cancelled automatically about 23 hours later.
 
 Products (16, prices in PLN):
 
@@ -153,6 +155,16 @@ Products (16, prices in PLN):
 | Active discount | Cast Iron Skillet 26 cm (20%), Ergonomic Desk Lamp (fixed price 89.00), Insulated Bottle 750 ml (15%) |
 
 The seed data and `DataSeeder.java` must stay in sync. When you change seed accounts, orders or products, update this section and `docs/seed-data.md` too.
+
+## Order confirmation emails
+
+Every order placed on the site can be confirmed by email. It is off until a mail account is set.
+
+1. Turn on 2-step verification for the Google account, then create an app password (Google account > Security).
+2. Copy `mail.env.example` to `mail.env` (git ignores it) and fill in `MAIL_USERNAME` and `MAIL_PASSWORD`, then run `chmod 600 mail.env`.
+3. Run `docker compose up -d --build`.
+
+A failed email never blocks an order; `docker compose logs backend` shows `Could not send the confirmation`. There is no retry. Guest addresses are not verified, so a message can reach someone who did not order, and Gmail limits how many a personal account may send per day. Another mail server can be set with `MAIL_HOST` and `MAIL_PORT`.
 
 ## Running the tests
 

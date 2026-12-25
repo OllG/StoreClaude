@@ -208,5 +208,13 @@ export interface CreateOrderRequest {
   shipmentMethod: ShipmentMethod;
   parcelLockerCode?: string | null;
   address?: AddressInput | null;
-  paymentMethod: PaymentMethod;
+}
+
+/** Limits on unpaid orders, editable by an admin. */
+export interface OrderLimits {
+  maxUnpaidPerEmail: number;
+  maxUnpaidPerUser: number;
+  maxUnpaidPerIp: number;
+  maxReservedPiecesPerIp: number;
+  maxReservedPiecesPerUser: number;
 }

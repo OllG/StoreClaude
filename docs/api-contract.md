@@ -6,7 +6,7 @@ Binding for both sides. The business rules live in CLAUDE.md; this file fixes th
 - All paths are under `/api`. JSON in camelCase. Money is a JSON number with 2 decimals (BigDecimal). Timestamps are ISO-8601 UTC strings (`Instant`). Dates are `yyyy-MM-dd`.
 - Auth: `Authorization: Bearer <jwt>`. JWT claims: `sub` = user id, `email`, `role`, `name`, `ver` (token version; an older one is rejected with 401). Tokens last 24 h for customers and 8 h for staff.
 - Error body for every 4xx/5xx: `{ "status": 409, "code": "INSUFFICIENT_STOCK", "message": "Only 0 left of \"Desk Lamp\"", "fieldErrors": { "email": "must not be blank" } }`. `fieldErrors` is present only for validation errors (code `VALIDATION_FAILED`, 400).
-  - Codes: `VALIDATION_FAILED` 400, `BAD_CREDENTIALS` 401, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `INSUFFICIENT_STOCK` 409, `INVALID_STATUS_TRANSITION` 409, `EMAIL_TAKEN` 409, `DISCOUNT_OVERLAP` 409, `ACCOUNT_INACTIVE` 403, `BAD_REQUEST` 400, `WEAK_PASSWORD` 400, `PASSWORD_CHANGE_REQUIRED` 403, `TOO_MANY_UNPAID_ORDERS` 409, `TOO_MANY_ATTEMPTS` 429 (failed logins, from the backend), `TOO_MANY_REQUESTS` 429 (rate limit, from nginx), `CONFLICT` 409 (concurrent change, or a new regular price that is not above a current or scheduled fixed-price discount).
+  - Codes: `VALIDATION_FAILED` 400, `BAD_CREDENTIALS` 401, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `INSUFFICIENT_STOCK` 409, `INVALID_STATUS_TRANSITION` 409, `EMAIL_TAKEN` 409, `DISCOUNT_OVERLAP` 409, `ACCOUNT_INACTIVE` 403, `BAD_REQUEST` 400, `WEAK_PASSWORD` 400, `PASSWORD_CHANGE_REQUIRED` 403, `TOO_MANY_UNPAID_ORDERS` 409, `TOO_MANY_RESERVED_PIECES` 409, `TOO_MANY_ATTEMPTS` 429 (failed logins, from the backend), `TOO_MANY_REQUESTS` 429 (rate limit, from nginx), `CONFLICT` 409 (concurrent change, or a new regular price that is not above a current or scheduled fixed-price discount).
 - Page: `{ "content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3 }`. Query params `page` (0-based), `size` (default 20, max 100).
 - Enums:
   - `Role`: CUSTOMER, EMPLOYEE, MANAGER, ADMIN
@@ -54,14 +54,14 @@ Order numbers look like `ST-2026-7KQ2MX9RTB`: the year and 10 random characters 
 | GET | /products/categories | | string[] |
 | GET | /products/{id} | | ProductDto; 404 if INACTIVE |
 | GET | /home | | `{ discounted: ProductDto[], popular: ProductDto[] }` |
-| POST | /orders | `{ items: [{ productId, quantity }], contact: ContactDto, shipmentMethod, paymentMethod, parcelLockerCode?, address?: AddressInput }` | 201 OrderDto |
+| POST | /orders | `{ items: [{ productId, quantity }], contact: ContactDto, shipmentMethod, parcelLockerCode?, address?: AddressInput }` | 201 OrderDto |
 | POST | /orders/track | `{ number, email }` (in the body, so they stay out of logs and browser history) | TrackingDto |
 
 `POST /orders` works with or without a token; with a CUSTOMER token the order is linked to the user and the shipment preference is updated (rule 10). COURIER requires `address`; PARCEL_LOCKER requires `parcelLockerCode`; STORE_PICKUP needs neither. Any price fields sent are ignored. New orders start as AWAITING_PAYMENT.
 
-`priceAsc`/`priceDesc` order by the effective price (`price`). `popular` holds up to 8 products by quantity in non-cancelled orders of the last 30 days, so it can be shorter or empty. `POST /orders` accepts at most 50 entries in `items` (400 VALIDATION_FAILED), 10 pieces per product and 50 pieces in total after merging (400 BAD_REQUEST). An email with 5 unpaid orders gets 409 TOO_MANY_UNPAID_ORDERS.
+`priceAsc`/`priceDesc` order by the effective price (`price`). `popular` holds up to 8 products by quantity in non-cancelled orders of the last 30 days, so it can be shorter or empty. `POST /orders` accepts at most 50 entries in `items` (400 VALIDATION_FAILED), 10 pieces per product and 50 pieces in total after merging (400 BAD_REQUEST). At a limit of unpaid orders (default 2: guest orders per email and per IP address, or orders per account for a logged-in caller) the answer is 409 TOO_MANY_UNPAID_ORDERS; more reserved pieces per account (default 20) or per IP address (default 50) than allowed is 409 TOO_MANY_RESERVED_PIECES. An email that belongs to an account other than the caller's is 409 EMAIL_TAKEN (also in order contact corrections).
 
-`paymentDueAt` is 24 h after the order for FAST and 72 h for BANK_TRANSFER. An order still unpaid after that is cancelled automatically (checked every 10 minutes): status CANCELLED, stock returned, `changedBy: null` in the history.
+`paymentMethod` is always FAST for new orders (BANK_TRANSFER appears only on old ones), and `paymentDueAt` is 24 h after the order. An order still unpaid after that is cancelled automatically (checked every 10 minutes): status CANCELLED, stock returned, `changedBy: null` in the history.
 
 ### Passwords
 Every newly set password needs at least 8 characters for customers and 12 for staff, a lowercase letter, a capital letter and a digit, and at most 72 bytes (400 WEAK_PASSWORD).
@@ -145,3 +145,11 @@ An admin cannot change their own role or deactivate themselves (400 BAD_REQUEST)
 - Changes by staff to users, addresses, products, prices and discounts, and corrections of an order's contact details, are written to the `audit_log` table (actor, action, target, old and new values; never passwords). There is no endpoint for it.
 - `POST /admin/orders/{id}/refund`: `amount` must be above 0 and at most the order total (400 otherwise); `reference` is required. Only CANCELLED_AWAITING_REFUND accepts it.
 - `GET /admin/stats`: UTC dates. `period` is the first day of the bucket (WEEK starts on Monday, MONTH on the 1st). The first bucket may start before `from` (the week/month that contains it) and counts only orders inside `from..to`. Empty buckets are returned with zeros. Income uses the order's `total_cost` snapshot (= sum of `unit_cost × quantity`). `from > to` or a range over about 10 years is 400.
+
+## Settings (ADMIN)
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | /admin/settings/order-limits | – | OrderLimits |
+| PUT | /admin/settings/order-limits | OrderLimits | OrderLimits; 400 VALIDATION_FAILED outside 1–100000 |
+
+OrderLimits: `{ maxUnpaidPerEmail, maxUnpaidPerUser, maxUnpaidPerIp, maxReservedPiecesPerIp, maxReservedPiecesPerUser }`

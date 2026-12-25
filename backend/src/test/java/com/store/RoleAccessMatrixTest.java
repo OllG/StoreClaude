@@ -76,6 +76,8 @@ class RoleAccessMatrixTest extends AbstractIntegrationTest {
                 e(HttpMethod.DELETE, "/api/admin/discounts/999999", Role.MANAGER),
                 e(HttpMethod.GET, "/api/admin/stats", Role.MANAGER),
                 // admin
+                e(HttpMethod.GET, "/api/admin/settings/order-limits", Role.ADMIN),
+                e(HttpMethod.PUT, "/api/admin/settings/order-limits", Role.ADMIN),
                 e(HttpMethod.POST, "/api/admin/employees", Role.ADMIN),
                 e(HttpMethod.POST, "/api/admin/users/999999/reset-password", Role.ADMIN),
                 e(HttpMethod.PATCH, "/api/admin/users/999999/role", Role.ADMIN),

@@ -46,7 +46,7 @@ class OrderPlacementTest extends AbstractOrderTest {
 
         String body = """
                 {"items":[{"productId":%d,"quantity":2,"price":0.01,"unitPrice":0.01}],"totalAmount":0.01,
-                 "contact":%s,"paymentMethod":"BANK_TRANSFER","shipmentMethod":"STORE_PICKUP"}""".formatted(p.getId(), contact(unique("a") + "@test.local"));
+                 "contact":%s,"shipmentMethod":"STORE_PICKUP"}""".formatted(p.getId(), contact(unique("a") + "@test.local"));
         JsonNode o = place(null, body);
         assertThat(o.get("items").get(0).get("unitPrice").decimalValue()).isEqualByComparingTo("80.00");
         assertThat(o.get("totalAmount").decimalValue()).isEqualByComparingTo("160.00");
@@ -55,7 +55,7 @@ class OrderPlacementTest extends AbstractOrderTest {
         // without a discount the regular price is used
         Product q = createProduct(unique("Desk"), "30.00", 10);
         String body2 = """
-                {"items":[{"productId":%d,"quantity":1,"price":1}],"contact":%s,"paymentMethod":"BANK_TRANSFER","shipmentMethod":"STORE_PICKUP"}"""
+                {"items":[{"productId":%d,"quantity":1,"price":1}],"contact":%s,"shipmentMethod":"STORE_PICKUP"}"""
                 .formatted(q.getId(), contact(unique("a") + "@test.local"));
         assertThat(place(null, body2).get("totalAmount").decimalValue()).isEqualByComparingTo("30.00");
     }
@@ -86,14 +86,14 @@ class OrderPlacementTest extends AbstractOrderTest {
         Product p = createProduct(unique("V"), "5.00", 10);
         String email = unique("v") + "@test.local";
         // empty items, zero quantity
-        call(post("/api/orders"), null, "{\"items\":[],\"contact\":%s,\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"STORE_PICKUP\"}"
+        call(post("/api/orders"), null, "{\"items\":[],\"contact\":%s,\"shipmentMethod\":\"STORE_PICKUP\"}"
                 .formatted(contact(email)), 400);
         call(post("/api/orders"), null, courierBody(email, p.getId(), 0), 400);
         // courier needs an address, locker needs a code
         call(post("/api/orders"), null, ("{\"items\":[{\"productId\":%d,\"quantity\":1}],\"contact\":%s,"
-                + "\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"COURIER\"}").formatted(p.getId(), contact(email)), 400);
+                + "\"shipmentMethod\":\"COURIER\"}").formatted(p.getId(), contact(email)), 400);
         call(post("/api/orders"), null, ("{\"items\":[{\"productId\":%d,\"quantity\":1}],\"contact\":%s,"
-                + "\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"PARCEL_LOCKER\"}").formatted(p.getId(), contact(email)), 400);
+                + "\"shipmentMethod\":\"PARCEL_LOCKER\"}").formatted(p.getId(), contact(email)), 400);
         // unknown product
         assertError(call(post("/api/orders"), null, courierBody(email, 999999999L, 1), 404), "NOT_FOUND");
         assertThat(stock(p)).isEqualTo(10);
@@ -128,7 +128,7 @@ class OrderPlacementTest extends AbstractOrderTest {
         User customer = createUser(Role.CUSTOMER);
         Product p = createProduct(unique("Locker"), "5.00", 10);
         String body = ("{\"items\":[{\"productId\":%d,\"quantity\":1}],\"contact\":%s,"
-                + "\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"PARCEL_LOCKER\",\"parcelLockerCode\":\"KRA01M\"}")
+                + "\"shipmentMethod\":\"PARCEL_LOCKER\",\"parcelLockerCode\":\"KRA01M\"}")
                 .formatted(p.getId(), contact(customer.getEmail()));
         JsonNode o = place(bearer(customer), body);
         assertThat(o.get("userId").asLong()).isEqualTo(customer.getId());

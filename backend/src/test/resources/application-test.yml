@@ -1,3 +1,6 @@
+spring:
+  mail:
+    username: shop@test.local   # messages are recorded, not sent
 app:
   jwt:
     secret: test-secret-test-secret-test-secret-123

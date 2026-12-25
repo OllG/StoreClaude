@@ -9,13 +9,16 @@ test.describe('manager', () => {
     const name = `UI Product ${uid()}`;
     await page.goto('/admin/products');
     await page.getByTestId('product-add').click();
+    await expect(page.getByTestId('product-input-name')).toBeFocused(); // the dialog is open; typing earlier can get lost
     await page.getByTestId('product-input-name').fill(name);
     await page.getByTestId('product-input-description').fill('Added by e2e');
     await page.getByTestId('product-input-category').fill('E2E');
     await page.getByTestId('product-input-price').fill('42.5');
     await page.getByTestId('product-input-cost').fill('20');
     await page.getByTestId('product-input-stock').fill('8');
+    const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/admin/products'));
     await page.getByTestId('product-save').click();
+    expect((await saved).status()).toBe(201); // searching before the save ends would find nothing
     await page.getByTestId('products-search').fill(name);
     await page.getByTestId('products-search-submit').click();
     const row = page.locator(`[data-product-name="${name}"]`);
@@ -78,6 +81,13 @@ test.describe('manager', () => {
 test.describe('admin', () => {
   test.use({ storageState: '.auth/admin.json' });
 
+  test('sees and saves the order limits', async ({ page }) => {
+    await page.goto('/admin/limits');
+    await expect(page.getByTestId('limit-pieces-ip')).toHaveValue('100000'); // raised by the setup
+    await page.getByTestId('limits-save').click();
+    await expect(page.getByText('Limits saved')).toBeVisible();
+  });
+
   test('creates an employee who logs in and sees only the employee menu', async ({ page, browser }) => {
     const email = `emp-${uid()}@store.local`;
     await page.goto('/admin/users');
@@ -112,7 +122,7 @@ test.describe('admin', () => {
     await p.goto('/admin');
     await expect(p.getByTestId('admin-menu')).toBeVisible();
     for (const id of ['orders', 'customers', 'restock']) await expect(p.getByTestId(`admin-menu-${id}`)).toBeVisible();
-    for (const id of ['products', 'discounts', 'stats', 'users']) await expect(p.getByTestId(`admin-menu-${id}`)).toHaveCount(0);
+    for (const id of ['products', 'discounts', 'stats', 'users', 'limits']) await expect(p.getByTestId(`admin-menu-${id}`)).toHaveCount(0);
     await ctx.close();
   });
 

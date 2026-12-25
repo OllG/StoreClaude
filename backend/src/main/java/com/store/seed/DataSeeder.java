@@ -11,7 +11,6 @@ import com.store.order.OrderNumberGenerator;
 import com.store.order.OrderRequests;
 import com.store.order.OrderService;
 import com.store.order.OrderStatus;
-import com.store.order.PaymentMethod;
 import com.store.product.ProductRequests;
 import com.store.product.ProductService;
 import com.store.product.ProductStatus;
@@ -140,7 +139,7 @@ public class DataSeeder implements ApplicationRunner {
         at(now, 66, 8);
         seedProducts();
         // owner@store.local (owner123)
-        owner = users.create("Olga", "Nowicka", "owner@store.local", "+48 600 100 100", "owner123", Role.ADMIN);
+        owner = users.create("Olgierd", "Nowicka", "owner@store.local", "+48 600 100 100", "owner123", Role.ADMIN);
         // manager@store.local (manager123)
         manager = users.create("Marek", "Sobczak", "manager@store.local", "+48 600 100 200", "manager123", Role.MANAGER);
         // anna.employee@store.local (anna123)
@@ -246,15 +245,16 @@ public class DataSeeder implements ApplicationRunner {
         index++;
         User staff = index % 2 == 0 ? piotr : anna;
         Instant placed = today.minus(Duration.ofDays(p.daysAgo())).plus(Duration.ofHours(p.hour()));
-        clock.setFixed(placed);
+        // The unpaid order must be recent, or the expiry job cancels it soon after seeding.
+        clock.setFixed(p.finalStatus() == OrderStatus.AWAITING_PAYMENT ? Instant.now().minus(Duration.ofHours(1)) : placed);
         ContactDto contact = p.customer() != null
                 ? new ContactDto(p.customer().getFirstName(), p.customer().getLastName(), p.customer().getEmail(),
                 p.customer().getPhone())
                 : new ContactDto(p.first(), p.last(), p.email(), p.phone());
         var req = new OrderRequests.Place(
                 p.items().stream().map(l -> new OrderRequests.Item(productIds.get(l.product()), l.quantity())).toList(),
-                contact, p.method(), p.locker(), p.address(), PaymentMethod.BANK_TRANSFER);
-        OrderDto order = orders.place(req, p.customer() == null ? null : p.customer().getId());
+                contact, p.method(), p.locker(), p.address());
+        OrderDto order = orders.place(req, p.customer() == null ? null : p.customer().getId(), null);
         if (p.finalStatus() == OrderStatus.AWAITING_PAYMENT) {
             return;
         }

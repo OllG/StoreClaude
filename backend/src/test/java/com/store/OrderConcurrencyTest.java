@@ -128,8 +128,20 @@ class OrderConcurrencyTest extends AbstractOrderTest {
                         .contentType(MediaType.APPLICATION_JSON).content(courierBody(email, p.getId(), 1)))
                 .andReturn().getResponse().getStatus());
 
-        assertThat(statuses.stream().filter(s -> s == 201).count()).isEqualTo(5);
-        assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(5);
-        assertThat(stock(p)).isEqualTo(45);
+        assertThat(statuses.stream().filter(s -> s == 201).count()).isEqualTo(2);
+        assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(8);
+        assertThat(stock(p)).isEqualTo(48);
+    }
+
+    @Test
+    void parallelOrdersFromOneAddressCannotExceedItsLimit() throws Exception {
+        Product p = createProduct(unique("IpRace"), "10.00", 50);
+        List<Integer> statuses = runParallel(10, () -> mvc.perform(post("/api/orders").header("X-Real-IP", "192.0.2.99")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(courierBody(unique("iprace") + "@test.local", p.getId(), 1)))
+                .andReturn().getResponse().getStatus());
+
+        assertThat(statuses.stream().filter(s -> s == 201).count()).isEqualTo(2);
+        assertThat(stock(p)).isEqualTo(48);
     }
 }

@@ -52,9 +52,10 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
 
 ## End-to-end tests: Playwright (added after the app runs end to end)
 - Location: `e2e/` at the project root, as its own npm project with `@playwright/test` (1.66 or newer). Use TypeScript with `data-testid` selectors.
-- Run them against the full compose stack (`docker compose -p store-e2e -f docker-compose.yml -f docker-compose.e2e.yml up --build -d`, a separate project with its own database and raised rate limits), using the official image with the same version as the package:
-  `docker run --rm --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp --network store-e2e_default -v "$PWD/e2e":/e2e -w /e2e mcr.microsoft.com/playwright:v1.66.0-noble npx playwright test`
-  with `BASE_URL=http://frontend:8080` (the nginx service, which also proxies `/api`).
+- Stop the normal stack first (`docker compose down`, since both stacks bind ports 4200 and 8080), then start the E2E stack with the `dev` profile so `DataSeeder` populates the mock data (`SPRING_PROFILES_ACTIVE=dev docker compose -p store-e2e -f docker-compose.yml -f docker-compose.e2e.yml up --build -d`, a separate project with its own database and raised rate limits). Run the suite using the official image matching the package version:
+  `docker run --rm --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp --network store-e2e_default -v "$PWD/e2e":/e2e -w /e2e -e BASE_URL=http://frontend:8080 https://microsoft.com npx playwright test`
+  (`BASE_URL` points to the nginx service, which also proxies `/api`). Clean up afterward with `docker compose -p store-e2e -f docker-compose.yml -f docker-compose.e2e.yml down -v`.
+
 - Each test starts from known data: either reset the DB and rerun the seeder, or create its own products and orders through the API with a unique suffix. Tests must not depend on each other.
 - Log in through the API and reuse the saved `storageState` for each role, instead of filling in the login form in every test.
 - Required flows:
@@ -100,7 +101,7 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
   - Change regular prices.
   - Set temporary discounts.
   - See stats charts (orders, revenue, income) by day, week or month.
-- **ADMIN**: everything above, plus create employee accounts and assign roles, activate or deactivate accounts, and reset passwords. Only an ADMIN can see or edit staff accounts.
+- **ADMIN**: everything above, plus create employee accounts and assign roles, activate or deactivate accounts, reset passwords, and change the unpaid-order limits. Only an ADMIN can see or edit staff accounts.
 
 Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` on endpoints. Passwords use BCrypt.
 - New passwords: at least 8 characters for customers and 12 for staff, with a lowercase letter, a capital letter and a digit, at most 72 bytes (`PasswordPolicy`). The seeder bypasses the rules.
@@ -140,8 +141,9 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
    - Stock is returned exactly once per order. Guard this with the status transition, so a repeated click cannot add the stock twice.
 
 6. **Payment and refunds are manual.** There is no payment gateway.
-   - The customer chooses FAST or BANK_TRANSFER. An unpaid order is cancelled automatically after 24 h or 72 h.
-   - Order limits: 10 pieces per product, 50 per order, 5 unpaid orders per email.
+   - Only fast payment is offered; an unpaid order is cancelled automatically after 24 h. (`BANK_TRANSFER` remains only on old orders.)
+   - Order limits: 10 pieces per product, 50 per order. Unpaid orders: guests 2 per email and 2 per IP address; a registered account 2 (so one person can have 4: 2 on the account and 2 as a guest). 20 reserved pieces per registered account, and 50 per IP address, guest and account orders together (an IPv6 /64 is one address). An ADMIN can change these five (`order_limits`).
+   - An email that belongs to an account can be used only by that account, at checkout and in order contact corrections (409 `EMAIL_TAKEN`).
    - An employee confirms payment, which sets `paid_at` and moves the order from AWAITING_PAYMENT to IN_REALIZATION.
    - An employee confirms a refund, which sets `refund_amount` (defaults to the order total), `refund_reference` and `refunded_at`.
 7. **Discounts.** A discount is a percent or a fixed price, with `starts_at` and `ends_at`. Overlapping discounts on the same product are rejected.
@@ -157,7 +159,8 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
     - Methods: COURIER, PARCEL_LOCKER, STORE_PICKUP.
     - When a logged-in customer places an order, store the method as `preferred_shipment_method`. For a locker, also store `last_parcel_locker_code` (free text, no carrier API).
     - Checkout prefills the method, the locker and the default address.
-11. Orders store a **snapshot of the shipping address and contact details**, so later edits to an address do not change past orders.
+11. **Order confirmation email** (Gmail SMTP, account in the git-ignored `mail.env`): sent after commit, only for orders placed on the site, and containing nothing the customer typed. Off while `MAIL_USERNAME` is empty; a failure never affects the order.
+12. Orders store a **snapshot of the shipping address and contact details**, so later edits to an address do not change past orders.
 
 ## Data model (Flyway, `backend/src/main/resources/db/migration`)
 - `users`: email (unique, used as the login), password_hash, first_name, last_name, phone, role, active, preferred_shipment_method, last_parcel_locker_code, must_change_password, token_version
@@ -168,9 +171,10 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
   - order_number, user_id (null for a guest order)
   - contact snapshot (name, email, phone) and address snapshot
   - shipment_method, parcel_locker_code, carrier, tracking_number
-  - status, total_amount, total_cost, payment_method, payment_due_at, timestamps
+  - status, total_amount, total_cost, payment_method, payment_due_at, client_ip (only while unpaid), timestamps
   - paid_at, cancellation_reason, cancelled_at, return_tracking_number, return_received_at, refund_amount, refund_reference, refunded_at
 - `order_items` (with `returned_quantity`, `restocked_quantity`), `order_status_history`, `stock_deliveries` (restock log, including restocks from returns)
+- `order_limits`: one row, max_unpaid_per_email, max_unpaid_per_user, max_unpaid_per_ip, max_reserved_pieces_per_ip, max_reserved_pieces_per_user
 - `audit_log`: actor, action, target, details
 
 ## API (`/api`)
@@ -198,7 +202,7 @@ Exact request/response shapes, error codes and enums: **`docs/api-contract.md`**
   - `PATCH /admin/products/{id}/status`, `PATCH /admin/products/{id}/price`
   - CRUD on `/admin/discounts`
   - `GET /admin/stats?granularity=DAY|WEEK|MONTH&from&to`
-- Admin: `POST /admin/employees`, `PATCH /admin/users/{id}/role`, `PATCH /admin/users/{id}/active`, `POST /admin/users/{id}/reset-password`
+- Admin: `POST /admin/employees`, `PATCH /admin/users/{id}/role`, `PATCH /admin/users/{id}/active`, `POST /admin/users/{id}/reset-password`, `GET/PUT /admin/settings/order-limits`
 
 Errors use one consistent JSON body (`status`, `code`, `message`), produced by a `@RestControllerAdvice`.
 
@@ -239,7 +243,7 @@ Keep the README table and the seeder in sync whenever seed data changes.
 - `admin/` (lazy loaded; the menu depends on the role):
   - Employee: orders (filter: active, finished or cancellation in progress), order detail with buttons that depend on the status (mark paid, cancel, return tracking, receive & inspect, refund sent), customers, restock.
   - Manager: products, discounts, stats dashboard.
-  - Admin: users and roles.
+  - Admin: users and roles, order limits.
 
 ## Implementation order
 1. Scaffold `backend/` and `frontend/` inside Docker. Add `docker-compose.yml` and `.env.example`.

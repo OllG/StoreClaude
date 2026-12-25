@@ -1,0 +1,13 @@
+# Only for the Playwright suite, which logs in and orders many times from one address:
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up --build -d
+services:
+  backend:
+    environment:
+      MAIL_USERNAME: ""   # the suite orders with made-up addresses; never email them
+      MAIL_PASSWORD: ""
+  frontend:
+    environment:
+      RATE_LOGIN: 100r/s
+      RATE_REGISTER: 100r/s
+      RATE_ORDER: 100r/s
+      RATE_TRACK: 100r/s

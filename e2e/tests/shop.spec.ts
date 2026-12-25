@@ -1,5 +1,5 @@
 import { test, expect } from '../support/fixtures';
-import { Api, PASSWORD, createProduct, placeOrder, uid } from '../support/api';
+import { Api, PASSWORD, createProduct, placeOrder, registerCustomer, uid } from '../support/api';
 import { Page } from '@playwright/test';
 
 async function addToCartViaUi(page: Page, productId: number, qty = 1) {
@@ -24,8 +24,6 @@ test('guest checkout then tracking shows AWAITING_PAYMENT', async ({ page, manag
   await page.getByTestId('checkout-street').fill('Polna 5');
   await page.getByTestId('checkout-postal-code').fill('30-001');
   await page.getByTestId('checkout-city').fill('Krakow');
-  await expect(page.getByTestId('place-order')).toBeDisabled(); // no payment method yet
-  await page.getByTestId('payment-method-FAST').click();
   await page.getByTestId('place-order').click();
 
   const numberEl = page.getByTestId('confirmation-order-number');
@@ -88,7 +86,6 @@ test('customer registers, saves address, orders via parcel locker, checkout pref
   await expect(page.getByTestId('checkout-street')).toHaveValue('Lipowa 3'); // default address prefilled
   await page.getByTestId('shipment-method-PARCEL_LOCKER').click();
   await page.getByTestId('checkout-locker-code').fill('GDA12M');
-  await page.getByTestId('payment-method-BANK_TRANSFER').click();
   await page.getByTestId('place-order').click();
   await expect(page.getByTestId('confirmation-order-number')).toBeVisible();
 
@@ -120,4 +117,21 @@ test('stock badges: Only N left, Out of stock, add to cart disabled', async ({ p
   const outCard = page.getByTestId(`product-card-${out.id}`);
   await expect(outCard.getByTestId('stock-badge')).toHaveText(/Out of stock/);
   await expect(outCard.getByTestId('add-to-cart')).toBeDisabled();
+});
+
+test('guest cannot order with the email of an account', async ({ page, manager, baseURL }) => {
+  const product = await createProduct(manager, { stock: 5 });
+  const { email, api } = await registerCustomer(baseURL!);
+  await api.dispose();
+
+  await addToCartViaUi(page, product.id);
+  await page.goto('/checkout');
+  await page.getByTestId('checkout-first-name').fill('Gosia');
+  await page.getByTestId('checkout-last-name').fill('Guest');
+  await page.getByTestId('checkout-email').fill(email);
+  await page.getByTestId('checkout-phone').fill('600700800');
+  await page.getByTestId('shipment-method-STORE_PICKUP').click();
+  await page.getByTestId('place-order').click();
+  await expect(page.getByTestId('checkout-error')).toContainText('already used by an account');
+  await expect(page.getByTestId('checkout-login')).toBeVisible();
 });

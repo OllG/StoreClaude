@@ -17,6 +17,7 @@ export const ADMIN_MENU: AdminMenuItem[] = [
   { path: 'discounts', label: 'Discounts', icon: 'sell', testid: 'admin-menu-discounts', min: 'MANAGER' },
   { path: 'stats', label: 'Stats', icon: 'bar_chart', testid: 'admin-menu-stats', min: 'MANAGER' },
   { path: 'users', label: 'Users & roles', icon: 'admin_panel_settings', testid: 'admin-menu-users', min: 'ADMIN' },
+  { path: 'limits', label: 'Order limits', icon: 'tune', testid: 'admin-menu-limits', min: 'ADMIN' },
 ];
 
 export function menuFor(role: Role | null): AdminMenuItem[] {

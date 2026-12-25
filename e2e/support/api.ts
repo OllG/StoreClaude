@@ -60,7 +60,6 @@ export async function placeOrder(api: Api, spec: OrderSpec) {
     items: spec.items,
     contact: { firstName: 'Test', lastName: 'Buyer', email: spec.email ?? `buyer-${uid()}@example.com`, phone: '500100200' },
     shipmentMethod: method,
-    paymentMethod: 'BANK_TRANSFER',
     parcelLockerCode: method === 'PARCEL_LOCKER' ? spec.locker ?? 'WAW01A' : undefined,
     address: method === 'COURIER' ? { street: 'Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'Poland' } : undefined,
   });

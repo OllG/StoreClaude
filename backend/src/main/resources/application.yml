@@ -12,8 +12,25 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  # Gmail by default. Nothing is sent while MAIL_USERNAME is empty (see mail.env.example).
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
+      mail.smtp.starttls.required: ${MAIL_STARTTLS:true}
+      mail.smtp.ssl.checkserveridentity: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
 management:
+  health:
+    mail:
+      enabled: false   # a mail problem must not mark the shop as down
   endpoints:
     web:
       exposure:
@@ -39,8 +56,10 @@ app:
     expiration: 24h
     staff-expiration: 8h
   orders:
-    fast-payment-expiry: 24h
-    bank-transfer-expiry: 72h
+    payment-expiry: 24h
+  mail:
+    from-name: ${MAIL_FROM_NAME:Web Store}
+    site-url: ${MAIL_SITE_URL:http://localhost:4200}
   # First admin outside the dev profile; used only while no admin exists.
   bootstrap:
     admin-email: ${ADMIN_EMAIL:}

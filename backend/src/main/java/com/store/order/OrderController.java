@@ -1,6 +1,8 @@
 package com.store.order;
 
 import com.store.common.AuthPrincipal;
+import com.store.common.ClientIp;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -23,8 +25,9 @@ public class OrderController {
     @PostMapping("/orders")
     @PreAuthorize("permitAll()")
     @ResponseStatus(HttpStatus.CREATED)
-    public OrderDto place(@AuthenticationPrincipal AuthPrincipal me, @Valid @RequestBody OrderRequests.Place req) {
-        return orders.place(req, me == null ? null : me.id());
+    public OrderDto place(@AuthenticationPrincipal AuthPrincipal me, @Valid @RequestBody OrderRequests.Place req,
+                          HttpServletRequest http) {
+        return orders.place(req, me == null ? null : me.id(), ClientIp.of(http));
     }
 
     @PostMapping("/orders/track")

@@ -33,7 +33,7 @@ abstract class AbstractOrderTest extends AbstractIntegrationTest {
             }
             items.append("{\"productId\":%d,\"quantity\":%d}".formatted(productAndQty[i], productAndQty[i + 1]));
         }
-        return "{\"items\":[%s],\"contact\":%s,\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"COURIER\",\"address\":%s}"
+        return "{\"items\":[%s],\"contact\":%s,\"shipmentMethod\":\"COURIER\",\"address\":%s}"
                 .formatted(items, contact(email), ADDRESS);
     }
 

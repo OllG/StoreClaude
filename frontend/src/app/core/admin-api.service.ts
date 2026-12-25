@@ -12,6 +12,7 @@ import {
   Granularity,
   OrderDto,
   OrderGroup,
+  OrderLimits,
   OrderStatus,
   OrderSummaryDto,
   Page,
@@ -46,6 +47,14 @@ export class AdminApi {
   private readonly http = inject(HttpClient);
   private readonly u = (p: string) => `${API_BASE_URL}/admin${p}`;
   private readonly silent = { headers: new HttpHeaders({ 'X-Silent': '1' }) };
+
+  // Settings (admin)
+  orderLimits() {
+    return this.http.get<OrderLimits>(this.u('/settings/order-limits'));
+  }
+  setOrderLimits(limits: OrderLimits) {
+    return this.http.put<OrderLimits>(this.u('/settings/order-limits'), limits);
+  }
 
   // Orders
   orders(q: { group?: OrderGroup | ''; status?: OrderStatus | ''; q?: string; page?: number; size?: number }) {

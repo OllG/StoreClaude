@@ -12,6 +12,14 @@ setup('save storageState per role', async ({ baseURL }) => {
     const res = await ctx.post('/api/auth/login', { data: { email, password } });
     if (!res.ok()) throw new Error(`login ${email} failed: ${res.status()}`);
     const body = await res.json();
+    if (role === 'admin') {
+      // The whole suite orders from one address, so the limits are raised on this throwaway database.
+      const limits = await ctx.put('/api/admin/settings/order-limits', {
+        headers: { Authorization: `Bearer ${body.token}` },
+        data: { maxUnpaidPerEmail: 100, maxUnpaidPerUser: 100, maxUnpaidPerIp: 10000, maxReservedPiecesPerIp: 100000, maxReservedPiecesPerUser: 100000 },
+      });
+      if (!limits.ok()) throw new Error(`raising order limits failed: ${limits.status()}`);
+    }
     fs.writeFileSync(
       `.auth/${role}.json`,
       JSON.stringify({
