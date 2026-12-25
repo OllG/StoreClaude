@@ -38,7 +38,7 @@ Independent tasks (for example a backend module and an unrelated frontend page) 
   Run every build, test and scaffold step inside Docker:
   - Backend: `docker compose -f docker-compose.test.yml run --rm backend-test`, then `docker compose -f docker-compose.test.yml down` (see "Backend tests")
   - Frontend: `docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/frontend":/app -w /app node:24 npx ng test --watch=false`
-- Run the whole app with `docker compose up --build`. The frontend is at http://localhost:4200, and Swagger UI at http://localhost:8080/swagger-ui.html.
+- Run the whole app with `docker compose up --build`. The frontend is at http://localhost:4200, and Swagger UI (`dev` profile only) at http://localhost:8080/swagger-ui.html.
 
 ## Backend tests: Docker-in-Docker sidecar
 Testcontainers talks to a dedicated `docker:dind` sidecar over TCP. **Never mount `/var/run/docker.sock`** into the Maven container.
@@ -52,9 +52,9 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
 
 ## End-to-end tests: Playwright (added after the app runs end to end)
 - Location: `e2e/` at the project root, as its own npm project with `@playwright/test` (1.66 or newer). Use TypeScript with `data-testid` selectors.
-- Run them against the full compose stack (`docker compose up --build -d`), using the official image with the same version as the package:
-  `docker run --rm --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp --network store_default -v "$PWD/e2e":/e2e -w /e2e mcr.microsoft.com/playwright:v1.66.0-noble npx playwright test`
-  with `BASE_URL=http://frontend` (the nginx service, which also proxies `/api`).
+- Run them against the full compose stack (`docker compose -p store-e2e -f docker-compose.yml -f docker-compose.e2e.yml up --build -d`, a separate project with its own database and raised rate limits), using the official image with the same version as the package:
+  `docker run --rm --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp --network store-e2e_default -v "$PWD/e2e":/e2e -w /e2e mcr.microsoft.com/playwright:v1.66.0-noble npx playwright test`
+  with `BASE_URL=http://frontend:8080` (the nginx service, which also proxies `/api`).
 - Each test starts from known data: either reset the DB and rerun the seeder, or create its own products and orders through the API with a unique suffix. Tests must not depend on each other.
 - Log in through the API and reuse the saved `storageState` for each role, instead of filling in the login form in every test.
 - Required flows:
@@ -75,7 +75,9 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
 - Docker Compose services:
   - `db`: postgres
   - `backend`: multi-stage build, Maven then a JRE 25 image (eclipse-temurin)
-  - `frontend`: Node build, then nginx. nginx serves the SPA and proxies `/api` to the backend.
+  - `frontend`: Node build, then nginx (non-root, port 8080). nginx serves the SPA, proxies `/api` to the backend, sets the security headers (CSP) and limits requests per visitor IP.
+  - `tunnel`: optional Cloudflare Quick Tunnel, only with `--profile tunnel`. nginx trusts `CF-Connecting-IP` only from its fixed address. Never start it without asking: it puts the site online.
+- Images are pinned by digest.
 
 ## Layout
     docker-compose.yml  .env.example  README.md
@@ -83,7 +85,7 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
     frontend/  src/app/{core,shop,admin}
 
 ## Roles (hierarchy ADMIN > MANAGER > EMPLOYEE > CUSTOMER; each higher role inherits the rights below it)
-- **Guest**: browse, buy without an account, track an order with its order number and email.
+- **Guest**: browse, buy without an account, track an order with its order number and email (the answer contains no personal data).
 - **CUSTOMER**: everything a guest can do, plus a profile, saved addresses, order history and "Confirm delivery".
 - **EMPLOYEE**:
   - See orders and customer info.
@@ -98,9 +100,14 @@ Limitation: `dind` itself runs privileged, so this keeps Maven away from the hos
   - Change regular prices.
   - Set temporary discounts.
   - See stats charts (orders, revenue, income) by day, week or month.
-- **ADMIN**: everything above, plus create employee accounts and assign roles, and activate or deactivate accounts.
+- **ADMIN**: everything above, plus create employee accounts and assign roles, activate or deactivate accounts, and reset passwords. Only an ADMIN can see or edit staff accounts.
 
-Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` on endpoints. Passwords use BCrypt. There are **no password-strength rules** for now (any non-empty string), which makes testing easier.
+Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` on endpoints. Passwords use BCrypt.
+- New passwords: at least 8 characters for customers and 12 for staff, with a lowercase letter, a capital letter and a digit, at most 72 bytes (`PasswordPolicy`). The seeder bypasses the rules.
+- A password chosen by an admin, or kept from before a promotion to staff, must be changed first (`must_change_password`).
+- The JWT carries `token_version`; changing or resetting a password and deactivating an account end all sessions. Tokens last 24 h (customers) or 8 h (staff).
+- `LoginThrottle` slows down password guessing (in memory, so one backend instance).
+- Staff changes to users, addresses, products, prices and discounts go to `audit_log` through `AuditService`.
 
 ## Domain rules (must hold)
 1. **Last-copy race protection.** Stock is decremented only with an atomic conditional UPDATE inside the order transaction:
@@ -110,7 +117,7 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
    - Never use read-then-write on stock.
 2. **Prices come from the server.** Use the active discount price if there is one, otherwise the regular price. Ignore any price the client sends. Store `unit_price` and `unit_cost` on each order item as a snapshot.
 3. **No hard deletes of products.** Product status is ACTIVE, PHASING_OUT or INACTIVE:
-   - PHASING_OUT keeps selling, and becomes INACTIVE automatically when the stock reaches 0.
+   - PHASING_OUT keeps selling, and becomes INACTIVE automatically when the stock reaches 0. If a cancellation, expiry or return puts stock back, it returns to PHASING_OUT (`auto_deactivated`), unless a manager set the status in the meantime.
    - INACTIVE products are hidden from the shop.
 4. **Low stock.** The shop shows "Only N left" when `stock <= low_stock_threshold` (default 5), and "Out of stock" when the stock is 0.
 5. **Order statuses:** AWAITING_PAYMENT → IN_REALIZATION → AWAITING_COURIER → SHIPPED → DELIVERED.
@@ -121,7 +128,7 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
    - **Finished** orders are those with status DELIVERED or CANCELLED. All other statuses are active, and the UI groups orders this way.
 
 5a. **Cancellation (Employee+).** It needs a cancellation reason. Which path it takes depends on how far the order has gone:
-   - **Not paid yet** (AWAITING_PAYMENT): the order moves straight to CANCELLED, which is finished. The stock is returned atomically right away.
+   - **Not paid yet** (AWAITING_PAYMENT): the order moves straight to CANCELLED, which is finished. The stock is returned atomically right away. `UnpaidOrderExpiryJob` does the same without an employee when `payment_due_at` has passed.
    - **Paid, not yet shipped** (IN_REALIZATION or AWAITING_COURIER):
      - The order moves to CANCELLED_AWAITING_REFUND, and the stock is returned atomically right away, because the goods are still in the store.
      - An employee sends the refund, then confirms it with "Refund sent" (amount and reference). The order then moves to CANCELLED.
@@ -133,6 +140,8 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
    - Stock is returned exactly once per order. Guard this with the status transition, so a repeated click cannot add the stock twice.
 
 6. **Payment and refunds are manual.** There is no payment gateway.
+   - The customer chooses FAST or BANK_TRANSFER. An unpaid order is cancelled automatically after 24 h or 72 h.
+   - Order limits: 10 pieces per product, 50 per order, 5 unpaid orders per email.
    - An employee confirms payment, which sets `paid_at` and moves the order from AWAITING_PAYMENT to IN_REALIZATION.
    - An employee confirms a refund, which sets `refund_amount` (defaults to the order total), `refund_reference` and `refunded_at`.
 7. **Discounts.** A discount is a percent or a fixed price, with `starts_at` and `ends_at`. Overlapping discounts on the same product are rejected.
@@ -151,27 +160,28 @@ Authentication: stateless JWT with the role in its claims, and `@PreAuthorize` o
 11. Orders store a **snapshot of the shipping address and contact details**, so later edits to an address do not change past orders.
 
 ## Data model (Flyway, `backend/src/main/resources/db/migration`)
-- `users`: email (unique, used as the login), password_hash, first_name, last_name, phone, role, active, preferred_shipment_method, last_parcel_locker_code
+- `users`: email (unique, used as the login), password_hash, first_name, last_name, phone, role, active, preferred_shipment_method, last_parcel_locker_code, must_change_password, token_version
 - `addresses`: user_id, label, street, city, postal_code, country, is_default. There can be several per user.
-- `products`: name, description, image_url, category, regular_price, cost_price, stock, low_stock_threshold, status, sold_count, version
+- `products`: name, description, image_url, category, regular_price, cost_price, stock, low_stock_threshold, status, auto_deactivated, sold_count, version
 - `discounts`: product_id, percent or price, starts_at, ends_at, created_by
 - `orders`:
   - order_number, user_id (null for a guest order)
   - contact snapshot (name, email, phone) and address snapshot
   - shipment_method, parcel_locker_code, carrier, tracking_number
-  - status, total_amount, total_cost, timestamps
+  - status, total_amount, total_cost, payment_method, payment_due_at, timestamps
   - paid_at, cancellation_reason, cancelled_at, return_tracking_number, return_received_at, refund_amount, refund_reference, refunded_at
 - `order_items` (with `returned_quantity`, `restocked_quantity`), `order_status_history`, `stock_deliveries` (restock log, including restocks from returns)
+- `audit_log`: actor, action, target, details
 
 ## API (`/api`)
 Exact request/response shapes, error codes and enums: **`docs/api-contract.md`** (binding for backend and frontend; update it together with any API change).
 
 - Public:
   - `GET /products`, `GET /products/{id}`, `GET /home`
-  - `POST /orders`, `GET /orders/track?number&email`
+  - `POST /orders`, `POST /orders/track` (number and email in the body)
   - `POST /auth/register` (first and last name, email, phone, password), `POST /auth/login`
 - Customer:
-  - `GET/PUT /me`, CRUD on `/me/addresses`
+  - `GET/PUT /me`, `PUT /me/password`, CRUD on `/me/addresses`
   - `GET /me/orders`, `POST /me/orders/{id}/confirm-delivery`
 - Employee+:
   - `GET /admin/orders`
@@ -188,12 +198,12 @@ Exact request/response shapes, error codes and enums: **`docs/api-contract.md`**
   - `PATCH /admin/products/{id}/status`, `PATCH /admin/products/{id}/price`
   - CRUD on `/admin/discounts`
   - `GET /admin/stats?granularity=DAY|WEEK|MONTH&from&to`
-- Admin: `POST /admin/employees`, `PATCH /admin/users/{id}/role`, `PATCH /admin/users/{id}/active`
+- Admin: `POST /admin/employees`, `PATCH /admin/users/{id}/role`, `PATCH /admin/users/{id}/active`, `POST /admin/users/{id}/reset-password`
 
 Errors use one consistent JSON body (`status`, `code`, `message`), produced by a `@RestControllerAdvice`.
 
 ## Seed data (`com.store.seed.DataSeeder`, profile `dev`, runs only when the users table is empty)
-It is written in Java, not SQL, so that orders go through the real order service.
+It is written in Java, not SQL, so that orders go through the real order service. `.env.example` leaves the profile empty; without `dev`, `AdminBootstrap` creates the first admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
 **Passwords**: the database only ever stores BCrypt hashes. The seeder passes each plaintext password to `PasswordEncoder` at startup.
 For testing convenience, the plaintext is shown in parentheses in two places:

@@ -10,7 +10,7 @@ import java.util.List;
 public record OrderDto(Long id, String orderNumber, OrderStatus status, OrderGroup group, Instant createdAt,
                        Long userId, ContactDto contact, AddressInput shippingAddress, ShipmentMethod shipmentMethod,
                        String parcelLockerCode, String carrier, String trackingNumber, List<OrderItemDto> items,
-                       BigDecimal totalAmount, Instant paidAt, String cancellationReason, Instant cancelledAt,
+                       BigDecimal totalAmount, PaymentMethod paymentMethod, Instant paymentDueAt, Instant paidAt, String cancellationReason, Instant cancelledAt,
                        String returnTrackingNumber, Instant returnReceivedAt, BigDecimal refundAmount,
                        String refundReference, Instant refundedAt, List<HistoryDto> history) {
 
@@ -23,7 +23,8 @@ public record OrderDto(Long id, String orderNumber, OrderStatus status, OrderGro
                 new ContactDto(o.getContactFirstName(), o.getContactLastName(), o.getContactEmail(),
                         o.getContactPhone()),
                 address, o.getShipmentMethod(), o.getParcelLockerCode(), o.getCarrier(), o.getTrackingNumber(),
-                o.getItems().stream().map(OrderItemDto::from).toList(), o.getTotalAmount(), o.getPaidAt(),
+                o.getItems().stream().map(OrderItemDto::from).toList(), o.getTotalAmount(),
+                o.getPaymentMethod(), o.getPaymentDueAt(), o.getPaidAt(),
                 o.getCancellationReason(), o.getCancelledAt(), o.getReturnTrackingNumber(), o.getReturnReceivedAt(),
                 o.getRefundAmount(), o.getRefundReference(), o.getRefundedAt(),
                 o.getHistory().stream().map(h -> HistoryDto.from(h, showActors)).toList());

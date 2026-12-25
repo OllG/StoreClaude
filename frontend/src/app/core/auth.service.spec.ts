@@ -7,7 +7,7 @@ import { Role, UserDto } from './models';
 
 const user = (role: Role): UserDto => ({
   id: 1, email: 'a@b.c', firstName: 'A', lastName: 'B', phone: '1', role, active: true,
-  preferredShipmentMethod: null, lastParcelLockerCode: null, createdAt: '2026-01-01T00:00:00Z',
+  preferredShipmentMethod: null, lastParcelLockerCode: null, createdAt: '2026-01-01T00:00:00Z', mustChangePassword: false,
 });
 
 describe('AuthService', () => {

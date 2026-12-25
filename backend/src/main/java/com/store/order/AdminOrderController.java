@@ -37,7 +37,7 @@ public class AdminOrderController {
 
     @PostMapping("/{id}/mark-paid")
     public OrderDto markPaid(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
-                             @RequestBody(required = false) OrderRequests.Note req) {
+                             @Valid @RequestBody(required = false) OrderRequests.Note req) {
         return orders.markPaid(id, me.id(), req == null ? null : req.note());
     }
 

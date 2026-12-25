@@ -10,6 +10,7 @@ import {
   Page,
   ProductDto,
   ShipmentMethod,
+  TrackingDto,
   UserDto,
 } from './models';
 
@@ -48,7 +49,7 @@ export class ShopApi {
     return this.http.post<OrderDto>(this.u('/orders'), req, { headers: { 'X-Silent': '1' } });
   }
   track(number: string, email: string) {
-    return this.http.get<OrderDto>(this.u('/orders/track'), { params: { number, email }, headers: { 'X-Silent': '1' } });
+    return this.http.post<TrackingDto>(this.u('/orders/track'), { number, email }, { headers: { 'X-Silent': '1' } });
   }
   updateMe(body: {
     firstName: string;

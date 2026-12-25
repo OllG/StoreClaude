@@ -12,9 +12,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 /**
- * Stock changes happen ONLY through the three modifying queries below. They flush pending changes first but do
+ * Stock changes happen ONLY through the modifying queries below. They flush pending changes first but do
  * NOT clear the persistence context: entities loaded earlier in the same transaction hold stale stock, so
- * re-read with entityManager.refresh(...) if you need the new value. All three bump the version column so a
+ * re-read with entityManager.refresh(...) if you need the new value. All of them bump the version column so a
  * concurrent admin edit of the same product fails with an optimistic lock instead of overwriting stock.
  */
 public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpecificationExecutor<Product> {
@@ -34,9 +34,19 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     /** Rule 3: a PHASING_OUT product with no stock left becomes INACTIVE. Returns 1 if it changed. */
     @Modifying(flushAutomatically = true)
     @Query("""
-            update Product p set p.status = com.store.product.ProductStatus.INACTIVE, p.version = p.version + 1
+            update Product p set p.status = com.store.product.ProductStatus.INACTIVE, p.autoDeactivated = true,
+            p.version = p.version + 1
             where p.id = :id and p.stock = 0 and p.status = com.store.product.ProductStatus.PHASING_OUT""")
     int deactivateIfSoldOut(@Param("id") long id);
+
+    /** Undoes {@link #deactivateIfSoldOut} once stock is back; a product a manager deactivated is not touched. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Product p set p.status = com.store.product.ProductStatus.PHASING_OUT, p.autoDeactivated = false,
+            p.version = p.version + 1
+            where p.id = :id and p.stock > 0 and p.autoDeactivated = true
+            and p.status = com.store.product.ProductStatus.INACTIVE""")
+    int reactivateIfAutoDeactivated(@Param("id") long id);
 
     /** Row lock that serializes price changes and discount writes of one product. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

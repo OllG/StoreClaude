@@ -2,11 +2,11 @@ name: store
 
 services:
   db:
-    image: postgres:17
+    image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-store}
       POSTGRES_USER: ${POSTGRES_USER:-store}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-store}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -20,9 +20,12 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-store}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-store}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-store}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy .env.example)}
+      # Creates the first admin when there is none (not used with the dev profile)
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -32,9 +35,29 @@ services:
   frontend:
     build: ./frontend
     ports:
-      - "127.0.0.1:4200:80"
+      - "127.0.0.1:4200:8080"
     depends_on:
       - backend
+
+  # Optional public link (Cloudflare Quick Tunnel). Off by default; starting it puts the site on the internet:
+  #   docker compose --profile tunnel up -d && docker compose logs tunnel
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate --url http://frontend:8080
+    networks:
+      default:
+        # nginx trusts the visitor IP header only from this address (TRUSTED_PROXY in frontend/Dockerfile)
+        ipv4_address: 172.30.57.10
+    depends_on:
+      - frontend
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
+          ip_range: 172.30.57.128/25   # automatic addresses, so no other container gets the tunnel's
 
 volumes:
   db-data:

@@ -148,6 +148,10 @@ export class AdminApi {
   setRole(id: number, role: Role) {
     return this.http.patch<UserDto>(this.u(`/users/${id}/role`), { role });
   }
+  /** Sets a temporary password; the user must change it at the next login. */
+  resetPassword(id: number, password: string) {
+    return this.http.post<UserDto>(this.u(`/users/${id}/reset-password`), { password }, this.silent);
+  }
   setActive(id: number, active: boolean) {
     return this.http.patch<UserDto>(this.u(`/users/${id}/active`), { active });
   }

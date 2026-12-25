@@ -26,9 +26,14 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findForUpdate(@Param("id") long id);
 
-    /** Next value of the order number sequence (see V1__schema.sql). */
-    @Query(value = "select nextval('order_number_seq')", nativeQuery = true)
-    long nextOrderNumberValue();
+    long countByContactEmailAndStatus(String contactEmail, OrderStatus status);
+
+    /** Unpaid orders whose payment deadline has passed. */
+    @Query("""
+            select o.id from Order o
+            where o.status = com.store.order.OrderStatus.AWAITING_PAYMENT and o.paymentDueAt <= :now
+            order by o.id""")
+    List<Long> findOverdueUnpaidIds(@Param("now") Instant now);
 
     /** Product ids with their sold quantity since a moment, excluding the given statuses, best first. */
     @Query("""

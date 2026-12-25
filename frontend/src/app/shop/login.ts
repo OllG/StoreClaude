@@ -38,7 +38,7 @@ export class Login {
     this.error.set(null);
     const { email, password } = this.form.getRawValue();
     this.auth.login(email, password).subscribe({
-      next: () => this.router.navigateByUrl('/'),
+      next: () => this.router.navigateByUrl(this.auth.mustChangePassword() ? '/change-password' : '/'),
       error: (e) => {
         this.busy.set(false);
         this.error.set(apiError(e).message);

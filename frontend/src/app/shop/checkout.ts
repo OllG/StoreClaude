@@ -10,7 +10,7 @@ import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { CartSyncService } from '../core/cart-sync.service';
 import { CartService } from '../core/cart.service';
-import { AddressDto, CreateOrderRequest, ShipmentMethod } from '../core/models';
+import { AddressDto, CreateOrderRequest, PaymentMethod, ShipmentMethod } from '../core/models';
 import { ShopApi } from '../core/shop-api.service';
 import { apiError } from '../shared/util';
 
@@ -70,6 +70,13 @@ import { apiError } from '../shared/util';
           @case ('STORE_PICKUP') { <p data-testid="checkout-pickup-info">You will pick up the order in the store.</p> }
         }
 
+        <h2>Payment</h2>
+        <mat-radio-group formControlName="paymentMethod" class="methods" data-testid="payment-method-group">
+          <mat-radio-button value="FAST" data-testid="payment-method-FAST">Fast payment (pay within 24 hours)</mat-radio-button>
+          <mat-radio-button value="BANK_TRANSFER" data-testid="payment-method-BANK_TRANSFER">Bank transfer (pay within 72 hours)</mat-radio-button>
+        </mat-radio-group>
+        <p>Unpaid orders are cancelled automatically after that time.</p>
+
         <h2>Summary</h2>
         <ul data-testid="checkout-summary">
           @for (i of cart.items(); track i.productId) {
@@ -112,6 +119,7 @@ export class Checkout {
     email: ['', [Validators.required, Validators.email]],
     phone: ['', Validators.required],
     shipmentMethod: ['COURIER' as ShipmentMethod, Validators.required],
+    paymentMethod: ['' as PaymentMethod | '', Validators.required],
     parcelLockerCode: [''],
     address: this.fb.nonNullable.group({
       street: [''],
@@ -172,6 +180,7 @@ export class Checkout {
       items: this.cart.items().map((i) => ({ productId: i.productId, quantity: i.quantity })),
       contact: { firstName: v.firstName, lastName: v.lastName, email: v.email, phone: v.phone },
       shipmentMethod: v.shipmentMethod,
+      paymentMethod: v.paymentMethod as PaymentMethod, // required, so never '' here
       parcelLockerCode: v.shipmentMethod === 'PARCEL_LOCKER' ? v.parcelLockerCode : null,
       address: v.shipmentMethod === 'COURIER' ? v.address : null,
     };
@@ -181,7 +190,7 @@ export class Checkout {
       next: (order) => {
         this.cart.clear();
         if (this.auth.isLoggedIn()) this.auth.refresh().subscribe({ error: () => undefined });
-        this.router.navigate(['/order-confirmation', order.orderNumber], { state: { email: order.contact.email } });
+        this.router.navigate(['/order-confirmation', order.orderNumber], { state: { email: order.contact.email, paymentDueAt: order.paymentDueAt } });
       },
       error: (e) => {
         this.busy.set(false);

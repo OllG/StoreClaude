@@ -3,7 +3,9 @@ package com.store.user;
 import com.store.common.AuthPrincipal;
 import com.store.common.PageDto;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -21,6 +23,9 @@ public class AdminUserController {
     public record ActiveRequest(@NotNull Boolean active) {
     }
 
+    public record PasswordResetRequest(@NotBlank @Size(max = 1000) String password) {
+    }
+
     private final UserService users;
     private final AddressService addresses;
 
@@ -31,29 +36,30 @@ public class AdminUserController {
 
     @GetMapping("/users")
     @PreAuthorize("hasRole('EMPLOYEE')")
-    public PageDto<UserDto> list(@RequestParam(required = false) String q, @RequestParam(required = false) Role role,
+    public PageDto<UserDto> list(@AuthenticationPrincipal AuthPrincipal me,
+                                 @RequestParam(required = false) String q, @RequestParam(required = false) Role role,
                                  @RequestParam(required = false) Integer page,
                                  @RequestParam(required = false) Integer size) {
-        return PageDto.of(users.search(q, role, PageDto.pageable(page, size, Sort.by("lastName", "firstName", "id"))));
+        return PageDto.of(users.search(me.role(), q, role, PageDto.pageable(page, size, Sort.by("lastName", "firstName", "id"))));
     }
 
     @GetMapping("/users/{id}")
     @PreAuthorize("hasRole('EMPLOYEE')")
-    public UserDetailDto detail(@PathVariable long id) {
-        return users.detail(id);
+    public UserDetailDto detail(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id) {
+        return users.detail(me.role(), id);
     }
 
     @PatchMapping("/users/{id}/contact")
     @PreAuthorize("hasRole('EMPLOYEE')")
     public UserDto contact(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
                            @Valid @RequestBody ContactUpdateRequest req) {
-        return users.correctContact(me.role(), id, req);
+        return users.correctContact(me.id(), me.role(), id, req);
     }
 
     @GetMapping("/users/{id}/addresses")
     @PreAuthorize("hasRole('EMPLOYEE')")
-    public List<AddressDto> addresses(@PathVariable long id) {
-        return addresses.list(id);
+    public List<AddressDto> addresses(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id) {
+        return addresses.listAsStaff(me, id);
     }
 
     @PostMapping("/users/{id}/addresses")
@@ -61,16 +67,14 @@ public class AdminUserController {
     @ResponseStatus(HttpStatus.CREATED)
     public AddressDto addAddress(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
                                  @Valid @RequestBody AddressRequest req) {
-        users.requireMayEdit(me.role(), id);
-        return addresses.create(id, req);
+        return addresses.createAsStaff(me, id, req);
     }
 
     @PutMapping("/users/{id}/addresses/{addressId}")
     @PreAuthorize("hasRole('EMPLOYEE')")
     public AddressDto updateAddress(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
                                     @PathVariable long addressId, @Valid @RequestBody AddressRequest req) {
-        users.requireMayEdit(me.role(), id);
-        return addresses.update(id, addressId, req);
+        return addresses.updateAsStaff(me, id, addressId, req);
     }
 
     @DeleteMapping("/users/{id}/addresses/{addressId}")
@@ -78,19 +82,22 @@ public class AdminUserController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteAddress(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
                               @PathVariable long addressId) {
-        users.requireMayEdit(me.role(), id);
-        addresses.delete(id, addressId);
+        addresses.deleteAsStaff(me, id, addressId);
     }
 
     @PostMapping("/employees")
     @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
-    public UserDto createEmployee(@Valid @RequestBody CreateEmployeeRequest req) {
-        if (req.role() == Role.CUSTOMER) {
-            throw new com.store.common.BadRequestException("Role must be EMPLOYEE, MANAGER or ADMIN");
-        }
-        return UserDto.from(users.create(req.firstName(), req.lastName(), req.email(), req.phone(), req.password(),
-                req.role()));
+    public UserDto createEmployee(@AuthenticationPrincipal AuthPrincipal me,
+                                  @Valid @RequestBody CreateEmployeeRequest req) {
+        return users.createStaff(me.id(), req);
+    }
+
+    @PostMapping("/users/{id}/reset-password")
+    @PreAuthorize("hasRole('ADMIN')")
+    public UserDto resetPassword(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
+                                 @Valid @RequestBody PasswordResetRequest req) {
+        return users.resetPassword(me.id(), id, req.password());
     }
 
     @PatchMapping("/users/{id}/role")

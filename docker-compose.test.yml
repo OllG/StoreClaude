@@ -4,7 +4,7 @@
 # Then: docker compose -f docker-compose.test.yml down
 services:
   dind:
-    image: docker:dind
+    image: docker:dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
     privileged: true
     environment:
       DOCKER_TLS_CERTDIR: ""
@@ -17,14 +17,14 @@ services:
 
   # A new named volume is root-owned; hand it to the non-root test user once.
   m2-init:
-    image: alpine:3
+    image: alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     command: ["chown", "-R", "${UID:-1000}:${GID:-1000}", "/tmp/.m2"]
     volumes:
       - store-m2:/tmp/.m2
     network_mode: none
 
   backend-test:
-    image: maven:3.9-eclipse-temurin-25
+    image: maven:3.9-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976
     user: "${UID:-1000}:${GID:-1000}"
     working_dir: /app
     volumes:

@@ -23,6 +23,13 @@ management:
       probes:
         enabled: true
 
+# API docs are for development only; the dev profile turns them on.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
 server:
   shutdown: graceful
 
@@ -30,3 +37,11 @@ app:
   jwt:
     secret: ${JWT_SECRET:}
     expiration: 24h
+    staff-expiration: 8h
+  orders:
+    fast-payment-expiry: 24h
+    bank-transfer-expiry: 72h
+  # First admin outside the dev profile; used only while no admin exists.
+  bootstrap:
+    admin-email: ${ADMIN_EMAIL:}
+    admin-password: ${ADMIN_PASSWORD:}

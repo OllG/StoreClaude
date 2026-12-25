@@ -72,6 +72,12 @@ public class Order {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", nullable = false)
+    private PaymentMethod paymentMethod;
+    /** While unpaid, the order is cancelled automatically after this moment. */
+    @Column(name = "payment_due_at")
+    private Instant paymentDueAt;
     @Column(name = "paid_at")
     private Instant paidAt;
     @Column(name = "cancellation_reason")

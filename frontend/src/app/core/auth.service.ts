@@ -30,6 +30,9 @@ export class AuthService {
   readonly isLoggedIn = computed(() => !!this._token());
   readonly role = computed<Role | null>(() => this._user()?.role ?? null);
 
+  /** Someone else chose the password; the server refuses everything else until it is changed. */
+  readonly mustChangePassword = computed(() => !!this._user()?.mustChangePassword);
+
   /** True when the current role is at least `min` (ADMIN > MANAGER > EMPLOYEE > CUSTOMER). */
   hasRole(min: Role): boolean {
     const r = this.role();
@@ -48,12 +51,27 @@ export class AuthService {
       .pipe(tap((res) => this.setSession(res)));
   }
 
+  /** Ends all other sessions; this one continues with the new token. */
+  changePassword(currentPassword: string, newPassword: string) {
+    return this.http
+      .put<AuthResponse>(`${API_BASE_URL}/me/password`, { currentPassword, newPassword }, { headers: { 'X-Silent': '1' } })
+      .pipe(tap((res) => this.setSession(res)));
+  }
+
   logout(redirect = true): void {
     this._token.set(null);
     this._user.set(null);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     if (redirect) this.router.navigateByUrl('/');
+  }
+
+  /** The server rejected this tab's token. Another tab may have stored a newer one, which must survive. */
+  sessionExpired(): void {
+    if (localStorage.getItem(TOKEN_KEY) === this._token()) return this.logout();
+    this._token.set(null);
+    this._user.set(null);
+    this.router.navigateByUrl('/');
   }
 
   /** Reload the user from GET /me (called at startup and after profile edits). */

@@ -16,7 +16,7 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
 
     private String registerBody(String email) {
         return """
-                {"firstName":"Jan","lastName":"Kowalski","email":"%s","phone":"500100200","password":"x"}"""
+                {"firstName":"Jan","lastName":"Kowalski","email":"%s","phone":"500100200","password":"Passw0rd"}"""
                 .formatted(email);
     }
 
@@ -36,7 +36,7 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(email.toLowerCase()));
         User stored = userRepository.findByEmailIgnoreCase(email).orElseThrow();
-        assertThat(stored.getPasswordHash()).startsWith("$2").isNotEqualTo("x");
+        assertThat(stored.getPasswordHash()).startsWith("$2").isNotEqualTo("Passw0rd");
     }
 
     @Test

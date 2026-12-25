@@ -1,5 +1,6 @@
 package com.store.discount;
 
+import com.store.common.AuditService;
 import com.store.common.BadRequestException;
 import com.store.common.ConflictException;
 import com.store.common.NotFoundException;
@@ -21,12 +22,15 @@ public class DiscountService {
     private final ProductRepository products;
     private final UserRepository users;
     private final Clock clock;
+    private final AuditService audit;
 
-    public DiscountService(DiscountRepository discounts, ProductRepository products, UserRepository users, Clock clock) {
+    public DiscountService(DiscountRepository discounts, ProductRepository products, UserRepository users, Clock clock,
+                           AuditService audit) {
         this.discounts = discounts;
         this.products = products;
         this.users = users;
         this.clock = clock;
+        this.audit = audit;
     }
 
     @Transactional(readOnly = true)
@@ -39,17 +43,28 @@ public class DiscountService {
     public DiscountDto create(DiscountRequest req, long actorId) {
         Discount d = new Discount();
         d.setCreatedBy(users.getReferenceById(actorId));
-        return save(d, req, -1);
+        DiscountDto created = save(d, req, -1);
+        audit.record(actorId, "DISCOUNT_CREATED", "DISCOUNT", d.getId(), summary(d));
+        return created;
     }
 
-    public DiscountDto update(long id, DiscountRequest req) {
+    public DiscountDto update(long id, DiscountRequest req, long actorId) {
         Discount d = discounts.findById(id).orElseThrow(() -> new NotFoundException("Discount not found"));
-        return save(d, req, id);
+        String before = summary(d);
+        DiscountDto updated = save(d, req, id);
+        audit.record(actorId, "DISCOUNT_CHANGED", "DISCOUNT", id, before + " -> " + summary(d));
+        return updated;
     }
 
-    public void delete(long id) {
+    public void delete(long id, long actorId) {
         Discount d = discounts.findById(id).orElseThrow(() -> new NotFoundException("Discount not found"));
         discounts.delete(d);
+        audit.record(actorId, "DISCOUNT_DELETED", "DISCOUNT", id, summary(d));
+    }
+
+    private static String summary(Discount d) {
+        return "product %d, %s %s, %s to %s".formatted(d.getProduct().getId(), d.getType(), d.getValue(),
+                d.getStartsAt(), d.getEndsAt());
     }
 
     private DiscountDto save(Discount d, DiscountRequest req, long selfId) {

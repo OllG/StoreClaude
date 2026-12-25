@@ -1,17 +1,19 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { filter } from 'rxjs';
 import { AdminApi, CreateEmployeeRequest } from '../core/admin-api.service';
 import { AuthService } from '../core/auth.service';
 import { ROLE_LABELS } from '../core/labels';
 import { Page, Role, UserDto } from '../core/models';
+import { isStrongPassword, passwordRules } from '../shared/password';
 import { apiError } from '../shared/util';
 
 const ROLES: Role[] = ['CUSTOMER', 'EMPLOYEE', 'MANAGER', 'ADMIN'];
@@ -28,6 +30,7 @@ const STAFF_ROLES: CreateEmployeeRequest['role'][] = ['EMPLOYEE', 'MANAGER', 'AD
       <mat-form-field><mat-label>Email</mat-label><input matInput type="email" [(ngModel)]="f.email" data-testid="employee-email" /></mat-form-field>
       <mat-form-field><mat-label>Phone</mat-label><input matInput [(ngModel)]="f.phone" data-testid="employee-phone" /></mat-form-field>
       <mat-form-field><mat-label>Password</mat-label><input matInput type="password" [(ngModel)]="f.password" data-testid="employee-password" /></mat-form-field>
+      <p class="adm-muted" data-testid="employee-password-rules">{{ rules }} It must be changed at the first login.</p>
       <mat-form-field>
         <mat-label>Role</mat-label>
         <mat-select [(value)]="f.role" data-testid="employee-role">
@@ -47,17 +50,57 @@ export class CreateEmployeeDialog {
   private readonly ref = inject(MatDialogRef<CreateEmployeeDialog, UserDto>);
   protected readonly staffRoles = STAFF_ROLES;
   protected readonly roleLabels = ROLE_LABELS;
+  protected readonly rules = passwordRules('EMPLOYEE');
   protected f: CreateEmployeeRequest = { firstName: '', lastName: '', email: '', phone: '', password: '', role: 'EMPLOYEE' };
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected valid() {
     const f = this.f;
-    return !!(f.firstName.trim() && f.lastName.trim() && f.email.trim() && f.password);
+    return !!(f.firstName.trim() && f.lastName.trim() && f.email.trim() && isStrongPassword(f.password, f.role));
   }
   protected save() {
     this.busy.set(true);
     this.error.set(null);
     this.api.createEmployee({ ...this.f, email: this.f.email.trim() }).subscribe({
+      next: (u) => this.ref.close(u),
+      error: (e) => {
+        this.busy.set(false);
+        this.error.set(apiError(e).message);
+      },
+    });
+  }
+}
+
+@Component({
+  selector: 'app-reset-password-dialog',
+  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule],
+  template: `
+    <h2 mat-dialog-title>Reset password</h2>
+    <mat-dialog-content class="adm-form" data-testid="reset-password-form">
+      <p>{{ user.email }} is logged out everywhere and must change this password at the next login.</p>
+      <mat-form-field><mat-label>Temporary password</mat-label><input matInput type="password" autocomplete="new-password" [(ngModel)]="password" data-testid="reset-password-input" /></mat-form-field>
+      <p class="adm-muted">{{ rules }}</p>
+      @if (error()) { <p class="adm-error" role="alert" data-testid="reset-password-error">{{ error() }}</p> }
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button mat-dialog-close>Cancel</button>
+      <button mat-flat-button [disabled]="!valid() || busy()" (click)="save()" data-testid="reset-password-save">Reset</button>
+    </mat-dialog-actions>
+  `,
+})
+export class ResetPasswordDialog {
+  private readonly api = inject(AdminApi);
+  private readonly ref = inject(MatDialogRef<ResetPasswordDialog, UserDto>);
+  protected readonly user = inject<UserDto>(MAT_DIALOG_DATA);
+  protected readonly rules = passwordRules(this.user.role);
+  protected password = '';
+  protected readonly error = signal<string | null>(null);
+  protected readonly busy = signal(false);
+  protected valid = () => isStrongPassword(this.password, this.user.role);
+  protected save() {
+    this.busy.set(true);
+    this.error.set(null);
+    this.api.resetPassword(this.user.id, this.password).subscribe({
       next: (u) => this.ref.close(u),
       error: (e) => {
         this.busy.set(false);
@@ -89,7 +132,7 @@ export class CreateEmployeeDialog {
     </div>
     @if (data(); as d) {
       <table class="adm-table" data-testid="users-table">
-        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th></th></tr></thead>
         <tbody>
           @for (u of d.content; track u.id) {
             @let self = u.id === auth.user()?.id;
@@ -102,6 +145,7 @@ export class CreateEmployeeDialog {
                 </mat-select>
               </td>
               <td><mat-slide-toggle [checked]="u.active" [disabled]="self" (change)="changeActive(u, $event.checked)" aria-label="Active" data-testid="user-active-toggle" /></td>
+              <td><button mat-button [disabled]="self" (click)="resetPassword(u)" data-testid="user-reset-password">Reset password</button></td>
             </tr>
           }
         </tbody>
@@ -114,6 +158,7 @@ export class CreateEmployeeDialog {
 export class Users {
   private readonly api = inject(AdminApi);
   private readonly dialog = inject(MatDialog);
+  private readonly snack = inject(MatSnackBar);
   protected readonly auth = inject(AuthService);
   protected readonly roles = ROLES;
   protected readonly roleLabels = ROLE_LABELS;
@@ -142,6 +187,16 @@ export class Users {
   }
   protected changeActive(u: UserDto, active: boolean) {
     this.api.setActive(u.id, active).subscribe({ next: (n) => this.replace(n), error: () => this.reload() });
+  }
+  protected resetPassword(u: UserDto) {
+    this.dialog
+      .open(ResetPasswordDialog, { data: u })
+      .afterClosed()
+      .pipe(filter((r) => !!r))
+      .subscribe((n: UserDto) => {
+        this.replace(n);
+        this.snack.open(`Temporary password set for ${n.email}`, undefined, { duration: 3000 });
+      });
   }
   protected create() {
     this.dialog

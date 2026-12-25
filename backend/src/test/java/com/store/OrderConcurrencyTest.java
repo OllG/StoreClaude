@@ -119,4 +119,17 @@ class OrderConcurrencyTest extends AbstractOrderTest {
         assertThat(statuses).containsExactlyInAnyOrder(200, 409);
         assertThat(stock(p)).isEqualTo(5);
     }
+
+    @Test
+    void parallelOrdersCannotExceedTheUnpaidLimit() throws Exception {
+        Product p = createProduct(unique("Limit"), "10.00", 50);
+        String email = unique("limit") + "@test.local";
+        List<Integer> statuses = runParallel(10, () -> mvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON).content(courierBody(email, p.getId(), 1)))
+                .andReturn().getResponse().getStatus());
+
+        assertThat(statuses.stream().filter(s -> s == 201).count()).isEqualTo(5);
+        assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(5);
+        assertThat(stock(p)).isEqualTo(45);
+    }
 }

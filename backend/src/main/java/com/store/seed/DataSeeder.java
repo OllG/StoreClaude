@@ -7,9 +7,11 @@ import com.store.discount.DiscountRequest;
 import com.store.discount.DiscountService;
 import com.store.discount.DiscountType;
 import com.store.order.OrderDto;
+import com.store.order.OrderNumberGenerator;
 import com.store.order.OrderRequests;
 import com.store.order.OrderService;
 import com.store.order.OrderStatus;
+import com.store.order.PaymentMethod;
 import com.store.product.ProductRequests;
 import com.store.product.ProductService;
 import com.store.product.ProductStatus;
@@ -50,7 +52,7 @@ import org.springframework.stereotype.Component;
  * michal.zielinski@example.com      CUSTOMER  (michal123)       customer 3
  * </pre>
  *
- * <h2>Orders (numbers are the sequence on a fresh DB; the year is the year of the order date)</h2>
+ * <h2>Orders (numbers are fixed for seeded orders only, all others are random; the year is the year of the order date)</h2>
  * <pre>
  * #01 ST-yyyy-000001  guest marek.kaminski@example.pl      DELIVERED   (extra, for charts)
  * #02 ST-yyyy-000002  guest agnieszka.krol@example.pl      DELIVERED   (extra)
@@ -85,10 +87,11 @@ public class DataSeeder implements ApplicationRunner {
     private final DiscountService discounts;
     private final OrderService orders;
     private final SettableClock clock;
+    private final OrderNumberGenerator numbers;
 
     public DataSeeder(UserRepository userRepository, UserService users, AddressService addresses,
                       ProductService productService, DiscountService discounts, OrderService orders,
-                      SettableClock clock) {
+                      SettableClock clock, OrderNumberGenerator numbers) {
         this.userRepository = userRepository;
         this.users = users;
         this.addresses = addresses;
@@ -96,6 +99,7 @@ public class DataSeeder implements ApplicationRunner {
         this.discounts = discounts;
         this.orders = orders;
         this.clock = clock;
+        this.numbers = numbers;
     }
 
     @Override
@@ -105,9 +109,11 @@ public class DataSeeder implements ApplicationRunner {
             return;
         }
         log.info("Seeding mock data");
+        numbers.useFixedSuffix(() -> "%06d".formatted(index)); // documented numbers: 000001 to 000017
         try {
             seed();
         } finally {
+            numbers.reset();
             clock.reset();
         }
         log.info("Mock data seeded");
@@ -247,7 +253,7 @@ public class DataSeeder implements ApplicationRunner {
                 : new ContactDto(p.first(), p.last(), p.email(), p.phone());
         var req = new OrderRequests.Place(
                 p.items().stream().map(l -> new OrderRequests.Item(productIds.get(l.product()), l.quantity())).toList(),
-                contact, p.method(), p.locker(), p.address());
+                contact, p.method(), p.locker(), p.address(), PaymentMethod.BANK_TRANSFER);
         OrderDto order = orders.place(req, p.customer() == null ? null : p.customer().getId());
         if (p.finalStatus() == OrderStatus.AWAITING_PAYMENT) {
             return;
@@ -333,10 +339,10 @@ public class DataSeeder implements ApplicationRunner {
         String slug = name.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
         var created = productService.create(new ProductRequests.Create(name, description,
                 "https://picsum.photos/seed/" + slug + "/600/400", category, new BigDecimal(price),
-                new BigDecimal(cost), stock, 5));
+                new BigDecimal(cost), stock, 5), null);
         productIds.put(name, created.id());
         if (status != null) {
-            productService.changeStatus(created.id(), status);
+            productService.changeStatus(created.id(), status, null);
         }
     }
 }

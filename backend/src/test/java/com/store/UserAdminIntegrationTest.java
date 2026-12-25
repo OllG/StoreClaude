@@ -46,16 +46,16 @@ class UserAdminIntegrationTest extends AbstractIntegrationTest {
         String email = unique("new-staff") + "@test.local";
         mvc.perform(post("/api/admin/employees").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"firstName":"New","lastName":"Staff","email":"%s","phone":"1","password":"pw","role":"EMPLOYEE"}"""
+                                {"firstName":"New","lastName":"Staff","email":"%s","phone":"1","password":"Start-pass-1","role":"EMPLOYEE"}"""
                                 .formatted(email)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("EMPLOYEE"));
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"%s\",\"password\":\"pw\"}".formatted(email)))
+                        .content("{\"email\":\"%s\",\"password\":\"Start-pass-1\"}".formatted(email)))
                 .andExpect(status().isOk());
         mvc.perform(post("/api/admin/employees").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"firstName":"X","lastName":"Y","email":"%s","password":"pw","role":"CUSTOMER"}"""
+                                {"firstName":"X","lastName":"Y","email":"%s","password":"Start-pass-1","role":"CUSTOMER"}"""
                                 .formatted(unique("c") + "@test.local")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
@@ -77,7 +77,8 @@ class UserAdminIntegrationTest extends AbstractIntegrationTest {
         mvc.perform(patch("/api/admin/users/" + other.getId() + "/role").header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"MANAGER\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role").value("MANAGER"));
+                .andExpect(jsonPath("$.role").value("MANAGER"))
+                .andExpect(jsonPath("$.mustChangePassword").value(true));
         mvc.perform(patch("/api/admin/users/" + other.getId() + "/active").header("Authorization", auth)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"active\":false}"))
                 .andExpect(status().isOk())
@@ -115,7 +116,7 @@ class UserAdminIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void onlyAdminsCanEditStaffContactAndAddresses() throws Exception {
+    void onlyAdminsCanSeeOrEditStaffAccounts() throws Exception {
         User staff = createUser(Role.MANAGER);
         String addr = "{\"street\":\"S 1\",\"city\":\"C\",\"postalCode\":\"00-001\",\"country\":\"PL\"}";
         String base = "/api/admin/users/" + staff.getId();
@@ -129,6 +130,8 @@ class UserAdminIntegrationTest extends AbstractIntegrationTest {
         for (Role role : new Role[]{Role.EMPLOYEE, Role.MANAGER}) {
             String auth = bearer(role);
             for (var request : java.util.List.of(
+                    get(base),
+                    get(base + "/addresses"),
                     patch(base + "/contact").content("{\"phone\":\"1\"}"),
                     post(base + "/addresses").content(addr),
                     put(base + "/addresses/" + addressId).content(addr),

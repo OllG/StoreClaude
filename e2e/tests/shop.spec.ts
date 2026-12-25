@@ -1,5 +1,5 @@
 import { test, expect } from '../support/fixtures';
-import { Api, createProduct, placeOrder, uid } from '../support/api';
+import { Api, PASSWORD, createProduct, placeOrder, uid } from '../support/api';
 import { Page } from '@playwright/test';
 
 async function addToCartViaUi(page: Page, productId: number, qty = 1) {
@@ -24,11 +24,21 @@ test('guest checkout then tracking shows AWAITING_PAYMENT', async ({ page, manag
   await page.getByTestId('checkout-street').fill('Polna 5');
   await page.getByTestId('checkout-postal-code').fill('30-001');
   await page.getByTestId('checkout-city').fill('Krakow');
+  await expect(page.getByTestId('place-order')).toBeDisabled(); // no payment method yet
+  await page.getByTestId('payment-method-FAST').click();
   await page.getByTestId('place-order').click();
 
   const numberEl = page.getByTestId('confirmation-order-number');
-  await expect(numberEl).toContainText(/ST-\d{4}-\d{6}/);
-  const orderNumber = (await numberEl.innerText()).match(/ST-\d{4}-\d{6}/)![0];
+  await expect(numberEl).toContainText(/ST-\d{4}-[2-9A-HJKMNP-Z]{10}/);
+  const orderNumber = (await numberEl.innerText()).match(/ST-\d{4}-[2-9A-HJKMNP-Z]{10}/)![0];
+
+  await expect(page.getByTestId('confirmation-payment-due')).toBeVisible();
+
+  // the link prefills the form without putting the email in the URL
+  await page.getByTestId('confirmation-track-link').click();
+  await expect(page.getByTestId('order-status')).toHaveAttribute('data-status', 'AWAITING_PAYMENT');
+  expect(page.url()).toMatch(/\/track$/);
+  await expect(page.getByTestId('order-view')).not.toContainText('Polna 5'); // no address in public tracking
 
   await page.goto('/track');
   await page.getByTestId('track-number').fill(orderNumber);
@@ -39,7 +49,10 @@ test('guest checkout then tracking shows AWAITING_PAYMENT', async ({ page, manag
 });
 
 test('seeded guest SHIPPED order can be tracked with number and email', async ({ page }) => {
-  await page.goto('/track?number=ST-2026-000014&email=ewa.dabrowska@example.pl');
+  await page.goto('/track');
+  await page.getByTestId('track-number').fill('ST-2026-000014');
+  await page.getByTestId('track-email').fill('ewa.dabrowska@example.pl');
+  await page.getByTestId('track-submit').click();
   await expect(page.getByTestId('order-status')).toHaveAttribute('data-status', 'SHIPPED');
   await page.goto('/track');
   await page.getByTestId('track-number').fill('ST-2026-000014');
@@ -57,7 +70,7 @@ test('customer registers, saves address, orders via parcel locker, checkout pref
   await page.getByTestId('register-last-name').fill('Nowak');
   await page.getByTestId('register-email').fill(email);
   await page.getByTestId('register-phone').fill('511222333');
-  await page.getByTestId('register-password').fill('pw');
+  await page.getByTestId('register-password').fill(PASSWORD);
   await page.getByTestId('register-submit').click();
   await expect(page.getByTestId('nav-account-menu')).toBeVisible();
 
@@ -75,6 +88,7 @@ test('customer registers, saves address, orders via parcel locker, checkout pref
   await expect(page.getByTestId('checkout-street')).toHaveValue('Lipowa 3'); // default address prefilled
   await page.getByTestId('shipment-method-PARCEL_LOCKER').click();
   await page.getByTestId('checkout-locker-code').fill('GDA12M');
+  await page.getByTestId('payment-method-BANK_TRANSFER').click();
   await page.getByTestId('place-order').click();
   await expect(page.getByTestId('confirmation-order-number')).toBeVisible();
 

@@ -282,7 +282,7 @@ class OrderLifecycleTest extends AbstractOrderTest {
     }
 
     @Test
-    void returnedStockOfAPhasedOutProductStaysInactive() throws Exception {
+    void returnedStockOfASoldOutPhasingOutProductPutsItBackOnSale() throws Exception {
         Product p = createProduct(unique("PhaseBack"), "10.00", 1);
         p.setStatus(com.store.product.ProductStatus.PHASING_OUT);
         productRepository.saveAndFlush(p);
@@ -292,7 +292,7 @@ class OrderLifecycleTest extends AbstractOrderTest {
         adminPost(employee, id, "cancel", "{\"reason\":\"x\"}", 200);
         Product after = productRepository.findById(p.getId()).orElseThrow();
         assertThat(after.getStock()).isEqualTo(1);
-        assertThat(after.getStatus()).isEqualTo(com.store.product.ProductStatus.INACTIVE);
+        assertThat(after.getStatus()).isEqualTo(com.store.product.ProductStatus.PHASING_OUT);
     }
 
     @Test

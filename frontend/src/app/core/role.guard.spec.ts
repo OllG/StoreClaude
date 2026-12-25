@@ -3,7 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree, provideRouter } from '@angular/router';
 import { AuthService } from './auth.service';
-import { Role } from './models';
+import { Role, UserDto } from './models';
 import { roleGuard } from './role.guard';
 
 describe('roleGuard', () => {
@@ -26,6 +26,11 @@ describe('roleGuard', () => {
   it('redirects insufficient roles to /', () => {
     login('CUSTOMER');
     expect(TestBed.inject(Router).serializeUrl(run('EMPLOYEE') as UrlTree)).toBe('/');
+  });
+  it('sends users who must change their password to that page', () => {
+    login('MANAGER');
+    TestBed.inject(AuthService).setUser({ role: 'MANAGER', mustChangePassword: true } as UserDto);
+    expect(TestBed.inject(Router).serializeUrl(run('EMPLOYEE') as UrlTree)).toBe('/change-password');
   });
   it('allows sufficient roles', () => {
     login('MANAGER');

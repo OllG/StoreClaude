@@ -1,6 +1,7 @@
 package com.store.order;
 
 import com.store.common.AddressInput;
+import com.store.common.AuditService;
 import com.store.common.BadRequestException;
 import com.store.common.ConflictException;
 import com.store.common.ContactDto;
@@ -30,6 +31,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -47,6 +50,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class OrderService {
 
+    static final int MAX_PER_PRODUCT = 10;
+    static final int MAX_UNITS_PER_ORDER = 50;
+    static final int MAX_UNPAID_PER_EMAIL = 5;
+
     private final OrderRepository orders;
     private final ProductRepository products;
     private final ProductService productService;
@@ -54,9 +61,13 @@ public class OrderService {
     private final UserRepository users;
     private final EntityManager em;
     private final Clock clock;
+    private final OrderProperties properties;
+    private final OrderNumberGenerator numbers;
+    private final AuditService audit;
 
     public OrderService(OrderRepository orders, ProductRepository products, ProductService productService,
-                        StockDeliveryRepository deliveries, UserRepository users, EntityManager em, Clock clock) {
+                        StockDeliveryRepository deliveries, UserRepository users, EntityManager em, Clock clock,
+                        OrderProperties properties, OrderNumberGenerator numbers, AuditService audit) {
         this.orders = orders;
         this.products = products;
         this.productService = productService;
@@ -64,6 +75,9 @@ public class OrderService {
         this.users = users;
         this.em = em;
         this.clock = clock;
+        this.properties = properties;
+        this.numbers = numbers;
+        this.audit = audit;
     }
 
     // ================= public / customer =================
@@ -79,6 +93,21 @@ public class OrderService {
                 throw new BadRequestException("Quantity must be at least 1");
             }
             wanted.merge(item.productId(), item.quantity(), Integer::sum);
+        }
+        // Checked after merging, so repeated lines cannot get around the limits.
+        if (wanted.values().stream().anyMatch(q -> q > MAX_PER_PRODUCT)) {
+            throw new BadRequestException("You can order at most " + MAX_PER_PRODUCT + " pieces of one product");
+        }
+        if (wanted.values().stream().mapToInt(Integer::intValue).sum() > MAX_UNITS_PER_ORDER) {
+            throw new BadRequestException("You can order at most " + MAX_UNITS_PER_ORDER + " pieces in one order");
+        }
+        String email = req.contact().email().trim().toLowerCase(Locale.ROOT);
+        // One order at a time per email until commit, so parallel requests cannot get past the limit.
+        em.createNativeQuery("select 1 from pg_advisory_xact_lock(hashtext(:email))")
+                .setParameter("email", email).getSingleResult();
+        if (orders.countByContactEmailAndStatus(email, OrderStatus.AWAITING_PAYMENT) >= MAX_UNPAID_PER_EMAIL) {
+            throw new ConflictException("TOO_MANY_UNPAID_ORDERS",
+                    "There are already " + MAX_UNPAID_PER_EMAIL + " unpaid orders for this email; please pay for one first");
         }
         Map<Long, Product> byId = new HashMap<>();
         products.findAllById(wanted.keySet()).forEach(p -> byId.put(p.getId(), p));
@@ -104,7 +133,7 @@ public class OrderService {
         ContactDto c = req.contact();
         order.setContactFirstName(c.firstName().trim());
         order.setContactLastName(c.lastName().trim());
-        order.setContactEmail(c.email().trim().toLowerCase(Locale.ROOT));
+        order.setContactEmail(email);
         order.setContactPhone(c.phone() == null ? "" : c.phone().trim());
         applyShipment(order, req.shipmentMethod(), req.parcelLockerCode(), req.address());
 
@@ -133,10 +162,11 @@ public class OrderService {
         order.setTotalAmount(total);
         order.setTotalCost(totalCost);
         order.setStatus(OrderStatus.AWAITING_PAYMENT);
+        order.setPaymentMethod(req.paymentMethod());
+        order.setPaymentDueAt(now.plus(properties.expiryFor(req.paymentMethod())));
         order.setCreatedAt(now);
         order.setUpdatedAt(now);
-        order.setOrderNumber("ST-%d-%06d".formatted(now.atZone(ZoneOffset.UTC).getYear(),
-                orders.nextOrderNumberValue()));
+        order.setOrderNumber(numbers.next(now.atZone(ZoneOffset.UTC).getYear()));
         record(order, OrderStatus.AWAITING_PAYMENT, userId, "Order placed");
 
         // Rule 10: remember the shipment preference of whoever is logged in.
@@ -151,9 +181,9 @@ public class OrderService {
 
     /** Order tracking for guests: needs the order number and the email; a mismatch is a plain 404. */
     @Transactional(readOnly = true)
-    public OrderDto track(String number, String email) {
-        return orders.findByOrderNumberAndContactEmailIgnoreCase(number.trim(), email.trim())
-                .map(o -> OrderDto.from(o, false))
+    public TrackingDto track(String number, String email) {
+        return orders.findByOrderNumberAndContactEmailIgnoreCase(number.trim().toUpperCase(Locale.ROOT), email.trim())
+                .map(TrackingDto::from)
                 .orElseThrow(() -> new NotFoundException("Order not found"));
     }
 
@@ -257,6 +287,7 @@ public class OrderService {
             throw new ConflictException("INVALID_STATUS_TRANSITION",
                     "Contact details can only be corrected before the order is shipped");
         }
+        String before = delivery(o);
         ContactDto c = req.contact();
         o.setContactFirstName(c.firstName().trim());
         o.setContactLastName(c.lastName().trim());
@@ -269,6 +300,7 @@ public class OrderService {
             o.setParcelLockerCode(req.parcelLockerCode().trim());
         }
         annotate(o, actorId, "Contact details corrected");
+        audit.record(actorId, "ORDER_CONTACT_CHANGED", "ORDER", id, before + " -> " + delivery(o));
         return view(o);
     }
 
@@ -288,6 +320,27 @@ public class OrderService {
             default -> throw new ConflictException("INVALID_STATUS_TRANSITION",
                     "An order in status " + from + " cannot be cancelled");
         };
+        cancel(o, target, actorId, reason);
+        return view(o);
+    }
+
+    /**
+     * Cancels the order if it is still unpaid after its deadline; returns whether it did. The row lock and the
+     * re-check make this safe against an employee confirming the payment at the same moment.
+     */
+    public boolean expireIfUnpaid(long id) {
+        Order o = lock(id);
+        if (o.getStatus() != OrderStatus.AWAITING_PAYMENT || o.getPaymentDueAt() == null
+                || o.getPaymentDueAt().isAfter(clock.instant())) {
+            return false;
+        }
+        cancel(o, OrderStatus.CANCELLED, null, "No payment received in time");
+        return true;
+    }
+
+    /** The caller has locked the order and checked the transition. actorId null = the system. */
+    private void cancel(Order o, OrderStatus target, Long actorId, String reason) {
+        OrderStatus from = o.getStatus();
         Instant now = clock.instant();
         o.setCancellationReason(reason.trim());
         o.setCancelledAt(now);
@@ -296,7 +349,6 @@ public class OrderService {
             restock(o, null, actorId, "Order cancelled: stock returned");
         }
         move(o, target, actorId, "Cancelled: " + reason.trim());
-        return view(o);
     }
 
     public OrderDto setReturnTracking(long id, long actorId, String returnTrackingNumber) {
@@ -361,10 +413,10 @@ public class OrderService {
     /**
      * Adds stock back in product-id order (same lock order as placing orders). quantities: order item id ->
      * quantity; null or a missing id means the full item quantity. Logs a stock_deliveries row per product.
-     * A PHASING_OUT product that became INACTIVE stays INACTIVE; a manager can reactivate it.
+     * A PHASING_OUT product that became INACTIVE by selling out goes back to PHASING_OUT.
      */
-    private void restock(Order o, Map<Long, Integer> quantities, long actorId, String note) {
-        User actor = users.getReferenceById(actorId);
+    private void restock(Order o, Map<Long, Integer> quantities, Long actorId, String note) {
+        User actor = actorId == null ? null : users.getReferenceById(actorId);
         Instant now = clock.instant();
         List<OrderItem> sorted = o.getItems().stream()
                 .sorted(Comparator.comparing((OrderItem i) -> i.getProduct().getId()).thenComparing(OrderItem::getId))
@@ -375,6 +427,7 @@ public class OrderService {
             item.setRestockedQuantity(q);
             if (q > 0) {
                 products.incrementStock(item.getProduct().getId(), q);
+                products.reactivateIfAutoDeactivated(item.getProduct().getId());
                 StockDelivery d = new StockDelivery();
                 d.setProduct(item.getProduct());
                 d.setQuantity(q);
@@ -452,6 +505,14 @@ public class OrderService {
         o.setShipCity(a.city().trim());
         o.setShipPostalCode(a.postalCode().trim());
         o.setShipCountry(a.country().trim());
+    }
+
+    /** Contact and destination, for the audit log. */
+    private static String delivery(Order o) {
+        return Stream.of(o.getContactFirstName() + " " + o.getContactLastName(), o.getContactEmail(),
+                        o.getContactPhone(), o.getShipStreet(), o.getShipPostalCode(), o.getShipCity(),
+                        o.getShipCountry(), o.getParcelLockerCode())
+                .filter(s -> blankToNull(s) != null).collect(Collectors.joining(", "));
     }
 
     private static String blankToNull(String s) {

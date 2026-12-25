@@ -46,6 +46,7 @@ class StatsTest extends AbstractIntegrationTest {
         o.setContactLastName("T");
         o.setContactEmail("stats@test.local");
         o.setShipmentMethod(ShipmentMethod.STORE_PICKUP);
+        o.setPaymentMethod(com.store.order.PaymentMethod.BANK_TRANSFER);
         o.setStatus(status);
         o.setTotalAmount(new BigDecimal(total));
         o.setTotalCost(new BigDecimal(cost));

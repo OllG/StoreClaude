@@ -3,6 +3,8 @@ package com.store.auth;
 import com.store.auth.AuthDtos.AuthResponse;
 import com.store.auth.AuthDtos.LoginRequest;
 import com.store.auth.AuthDtos.RegisterRequest;
+import com.store.common.ClientIp;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -24,7 +26,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public AuthResponse login(@Valid @RequestBody LoginRequest req) {
-        return service.login(req);
+    public AuthResponse login(@Valid @RequestBody LoginRequest req, HttpServletRequest http) {
+        return service.login(req, ClientIp.of(http));
     }
 }

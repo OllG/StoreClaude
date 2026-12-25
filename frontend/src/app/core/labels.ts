@@ -1,4 +1,4 @@
-import { OrderStatus, Role, ShipmentMethod } from './models';
+import { OrderStatus, PaymentMethod, Role, ShipmentMethod } from './models';
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   AWAITING_PAYMENT: 'Awaiting payment',
@@ -15,6 +15,11 @@ export const SHIPMENT_METHOD_LABELS: Record<ShipmentMethod, string> = {
   COURIER: 'Courier',
   PARCEL_LOCKER: 'Parcel locker',
   STORE_PICKUP: 'Store pickup',
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  FAST: 'Fast payment',
+  BANK_TRANSFER: 'Bank transfer',
 };
 
 export const ROLE_LABELS: Record<Role, string> = {

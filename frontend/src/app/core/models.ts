@@ -11,6 +11,8 @@ export type OrderStatus =
   | 'CANCELLED_AWAITING_REFUND'
   | 'RETURN_IN_TRANSIT'
   | 'CANCELLED';
+/** No gateway: staff confirm every payment by hand. */
+export type PaymentMethod = 'FAST' | 'BANK_TRANSFER';
 export type OrderGroup = 'ACTIVE' | 'CANCELLING' | 'FINISHED';
 export type DiscountType = 'PERCENT' | 'PRICE';
 export type Granularity = 'DAY' | 'WEEK' | 'MONTH';
@@ -41,6 +43,7 @@ export interface UserDto {
   preferredShipmentMethod: ShipmentMethod | null;
   lastParcelLockerCode: string | null;
   createdAt: string;
+  mustChangePassword: boolean;
 }
 export interface AuthResponse {
   token: string;
@@ -148,6 +151,8 @@ export interface OrderDto {
   trackingNumber: string | null;
   items: OrderItemDto[];
   totalAmount: number;
+  paymentMethod: PaymentMethod;
+  paymentDueAt: string | null;
   paidAt: string | null;
   cancellationReason: string | null;
   cancelledAt: string | null;
@@ -158,6 +163,11 @@ export interface OrderDto {
   refundedAt: string | null;
   history: HistoryDto[];
 }
+/** Public tracking: an order without personal data. */
+export type TrackingDto = Omit<
+  OrderDto,
+  'id' | 'userId' | 'contact' | 'shippingAddress' | 'parcelLockerCode' | 'refundReference'
+>;
 export interface OrderSummaryDto {
   id: number;
   orderNumber: string;
@@ -198,4 +208,5 @@ export interface CreateOrderRequest {
   shipmentMethod: ShipmentMethod;
   parcelLockerCode?: string | null;
   address?: AddressInput | null;
+  paymentMethod: PaymentMethod;
 }

@@ -27,10 +27,10 @@ public class OrderController {
         return orders.place(req, me == null ? null : me.id());
     }
 
-    @GetMapping("/orders/track")
+    @PostMapping("/orders/track")
     @PreAuthorize("permitAll()")
-    public OrderDto track(@RequestParam String number, @RequestParam String email) {
-        return orders.track(number, email);
+    public TrackingDto track(@Valid @RequestBody OrderRequests.Track req) {
+        return orders.track(req.number(), req.email());
     }
 
     @GetMapping("/me/orders")

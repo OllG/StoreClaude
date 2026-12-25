@@ -38,6 +38,7 @@ class RoleAccessMatrixTest extends AbstractIntegrationTest {
                 // customer (any logged-in user)
                 e(HttpMethod.GET, "/api/me", Role.CUSTOMER),
                 e(HttpMethod.PUT, "/api/me", Role.CUSTOMER),
+                e(HttpMethod.PUT, "/api/me/password", Role.CUSTOMER),
                 e(HttpMethod.GET, "/api/me/addresses", Role.CUSTOMER),
                 e(HttpMethod.POST, "/api/me/addresses", Role.CUSTOMER),
                 e(HttpMethod.PUT, "/api/me/addresses/999999", Role.CUSTOMER),
@@ -76,6 +77,7 @@ class RoleAccessMatrixTest extends AbstractIntegrationTest {
                 e(HttpMethod.GET, "/api/admin/stats", Role.MANAGER),
                 // admin
                 e(HttpMethod.POST, "/api/admin/employees", Role.ADMIN),
+                e(HttpMethod.POST, "/api/admin/users/999999/reset-password", Role.ADMIN),
                 e(HttpMethod.PATCH, "/api/admin/users/999999/role", Role.ADMIN),
                 e(HttpMethod.PATCH, "/api/admin/users/999999/active", Role.ADMIN));
     }

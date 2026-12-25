@@ -32,13 +32,14 @@ public class DiscountController {
     }
 
     @PutMapping("/{id}")
-    public DiscountDto update(@PathVariable long id, @Valid @RequestBody DiscountRequest req) {
-        return service.update(id, req);
+    public DiscountDto update(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
+                              @Valid @RequestBody DiscountRequest req) {
+        return service.update(id, req, me.id());
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable long id) {
-        service.delete(id);
+    public void delete(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id) {
+        service.delete(id, me.id());
     }
 }

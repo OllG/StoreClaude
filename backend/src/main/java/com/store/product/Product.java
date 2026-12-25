@@ -50,6 +50,10 @@ public class Product {
     @Column(nullable = false)
     private ProductStatus status = ProductStatus.ACTIVE;
 
+    /** Set when a PHASING_OUT product became INACTIVE by selling out; returned stock then brings it back. */
+    @Column(name = "auto_deactivated", nullable = false)
+    private boolean autoDeactivated;
+
     @Column(name = "sold_count", nullable = false, updatable = false)
     private int soldCount;
 

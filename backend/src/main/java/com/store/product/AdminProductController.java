@@ -38,25 +38,28 @@ public class AdminProductController {
     @PostMapping
     @PreAuthorize("hasRole('MANAGER')")
     @ResponseStatus(HttpStatus.CREATED)
-    public AdminProductDto create(@Valid @RequestBody ProductRequests.Create req) {
-        return service.create(req);
+    public AdminProductDto create(@AuthenticationPrincipal AuthPrincipal me, @Valid @RequestBody ProductRequests.Create req) {
+        return service.create(req, me.id());
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('MANAGER')")
-    public AdminProductDto update(@PathVariable long id, @Valid @RequestBody ProductRequests.Update req) {
-        return service.update(id, req);
+    public AdminProductDto update(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
+                                  @Valid @RequestBody ProductRequests.Update req) {
+        return service.update(id, req, me.id());
     }
 
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasRole('MANAGER')")
-    public AdminProductDto status(@PathVariable long id, @Valid @RequestBody ProductRequests.Status req) {
-        return service.changeStatus(id, req.status());
+    public AdminProductDto status(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
+                                  @Valid @RequestBody ProductRequests.Status req) {
+        return service.changeStatus(id, req.status(), me.id());
     }
 
     @PatchMapping("/{id}/price")
     @PreAuthorize("hasRole('MANAGER')")
-    public AdminProductDto price(@PathVariable long id, @Valid @RequestBody ProductRequests.Price req) {
-        return service.changePrice(id, req.regularPrice());
+    public AdminProductDto price(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long id,
+                                 @Valid @RequestBody ProductRequests.Price req) {
+        return service.changePrice(id, req.regularPrice(), me.id());
     }
 }

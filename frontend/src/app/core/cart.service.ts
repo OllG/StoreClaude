@@ -6,10 +6,14 @@ export interface CartItem {
   name: string;
   unitPrice: number;
   quantity: number;
+  /** The most that can be ordered: the stock, capped at MAX_PER_PRODUCT. */
   maxStock: number;
   imageUrl: string | null;
 }
 const KEY = 'store.cart';
+/** Same limit as the server (OrderService.MAX_PER_PRODUCT). */
+export const MAX_PER_PRODUCT = 10;
+export const maxQuantity = (stock: number) => Math.min(stock, MAX_PER_PRODUCT);
 
 @Injectable({ providedIn: 'root' })
 export class CartService {
@@ -18,18 +22,18 @@ export class CartService {
   readonly count = computed(() => this._items().reduce((n, i) => n + i.quantity, 0));
   readonly total = computed(() => this._items().reduce((n, i) => n + i.unitPrice * i.quantity, 0));
 
-  /** Adds up to the available stock; returns the quantity really in the cart for that product. */
+  /** Adds up to the available stock or the per-product limit; returns the quantity really in the cart for that product. */
   add(p: ProductDto, qty = 1): number {
     if (p.stock <= 0 || qty <= 0) return this.quantityOf(p.id);
     const items = this._items();
     const existing = items.find((i) => i.productId === p.id);
-    const quantity = Math.min((existing?.quantity ?? 0) + qty, p.stock);
+    const quantity = Math.min((existing?.quantity ?? 0) + qty, maxQuantity(p.stock));
     const item: CartItem = {
       productId: p.id,
       name: p.name,
       unitPrice: p.price,
       quantity,
-      maxStock: p.stock,
+      maxStock: maxQuantity(p.stock),
       imageUrl: p.imageUrl,
     };
     this.save(existing ? items.map((i) => (i.productId === p.id ? item : i)) : [...items, item]);
@@ -60,7 +64,7 @@ export class CartService {
         removed.push(i.name);
         return [];
       }
-      return [{ ...i, unitPrice: p.price, maxStock: p.stock, quantity: Math.min(i.quantity, p.stock) }];
+      return [{ ...i, unitPrice: p.price, maxStock: maxQuantity(p.stock), quantity: Math.min(i.quantity, maxQuantity(p.stock)) }];
     });
     this.save(items);
     return removed;

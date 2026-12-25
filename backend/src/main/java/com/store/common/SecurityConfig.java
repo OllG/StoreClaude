@@ -53,16 +53,16 @@ public class SecurityConfig {
                                 "Authentication required"))
                         .accessDeniedHandler((req, res, ex) -> writer.write(res, 403, "FORBIDDEN",
                                 "You do not have access to this resource")))
-                .addFilterBefore(new JwtAuthenticationFilter(jwtService, userRepository),
+                .addFilterBefore(new JwtAuthenticationFilter(jwtService, userRepository, writer),
                         AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**")
                         .permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/orders")
-                        .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/**", "/api/home",
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/orders",
                                 "/api/orders/track")
+                        .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/**", "/api/home")
                         .permitAll()
                         // Role rules also live in the URL layer so a bad body cannot turn a 403 into a 400.
                         .requestMatchers("/api/admin/discounts/**", "/api/admin/stats/**").hasRole("MANAGER")
@@ -72,6 +72,8 @@ public class SecurityConfig {
                                 "/api/admin/products/*/price").hasRole("MANAGER")
                         .requestMatchers("/api/admin/employees").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/admin/users/*/role", "/api/admin/users/*/active")
+                        .hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/admin/users/*/reset-password")
                         .hasRole("ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("EMPLOYEE")
                         .anyRequest().authenticated())

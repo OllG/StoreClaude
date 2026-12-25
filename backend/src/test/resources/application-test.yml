@@ -1,3 +1,5 @@
 app:
   jwt:
     secret: test-secret-test-secret-test-secret-123
+  orders:
+    expiry-job-enabled: false   # tests call the job's code directly

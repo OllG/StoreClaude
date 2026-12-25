@@ -6,13 +6,14 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { AddressDto, ShipmentMethod } from '../core/models';
 import { ShopApi } from '../core/shop-api.service';
 
 @Component({
   selector: 'app-account',
-  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule],
+  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule, RouterLink],
   template: `
     <h1>My account</h1>
     <h2>Profile and shipment preference</h2>
@@ -33,6 +34,8 @@ import { ShopApi } from '../core/shop-api.service';
       <mat-form-field><mat-label>Parcel locker code</mat-label><input matInput formControlName="lastParcelLockerCode" data-testid="profile-locker-code" /></mat-form-field>
       <button mat-flat-button type="submit" [disabled]="profile.invalid" data-testid="profile-save">Save profile</button>
     </form>
+
+    <p><a mat-stroked-button routerLink="/change-password" data-testid="account-change-password">Change password</a></p>
 
     <h2>Addresses</h2>
     <ul class="addresses" data-testid="address-list">

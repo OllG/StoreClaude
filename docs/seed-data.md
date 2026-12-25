@@ -16,7 +16,7 @@ Created by `com.store.seed.DataSeeder` when the app starts with the `dev` profil
 
 ## Orders
 
-The sequence part of the order number is deterministic on a fresh database (oldest order first). The year part is the year of the order date, so it can differ from 2026 when the seed runs on another date. The tracking number of every shipped or delivered order is `6200000000NNPL`, where NN is the sequence number. Guest orders (no account) use a different email each. The "extra" guest orders only add data for the charts.
+Seeded orders have fixed numbers, `000001` to `000017`, oldest first; all other orders get random ones. All seeded orders use BANK_TRANSFER, so #17 (unpaid) is cancelled automatically 72 hours after its order time, about 2 to 3 days after seeding. The year part is the year of the order date, so it can differ from 2026 when the seed runs on another date. The tracking number of every shipped or delivered order is `6200000000NNPL`, where NN is the sequence number. Guest orders (no account) use a different email each. The "extra" guest orders only add data for the charts.
 
 | # | Order number | Customer / guest email | Status | Tracking number | Shipment | Days ago |
 |---|---|---|---|---|---|---|

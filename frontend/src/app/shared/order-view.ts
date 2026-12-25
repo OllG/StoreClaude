@@ -1,7 +1,10 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, input } from '@angular/core';
-import { statusLabel, shipmentLabel, statusTone } from '../core/labels';
-import { OrderDto } from '../core/models';
+import { PAYMENT_METHOD_LABELS, statusLabel, shipmentLabel, statusTone } from '../core/labels';
+import { OrderDto, TrackingDto } from '../core/models';
+
+/** A full order, or the public tracking view that lacks the personal fields. */
+type ViewedOrder = TrackingDto & Partial<Pick<OrderDto, 'shippingAddress' | 'parcelLockerCode' | 'refundReference'>>;
 
 /** Full order details: status, items, timeline. Reusable by the admin part. */
 @Component({
@@ -20,6 +23,10 @@ import { OrderDto } from '../core/models';
         @if (o.parcelLockerCode) { – locker {{ o.parcelLockerCode }} }
         @if (o.shippingAddress; as a) { – {{ a.street }}, {{ a.postalCode }} {{ a.city }}, {{ a.country }} }
       </p>
+      <p data-testid="order-payment">
+        Payment: {{ payment[o.paymentMethod] }}
+        @if (o.status === 'AWAITING_PAYMENT' && o.paymentDueAt) { – please pay by <b>{{ o.paymentDueAt | date: 'medium' }}</b> }
+      </p>
       @if (o.trackingNumber) {
         <p data-testid="order-tracking-number">Tracking number: <b>{{ o.trackingNumber }}</b> @if (o.carrier) { ({{ o.carrier }}) }</p>
       }
@@ -28,7 +35,7 @@ import { OrderDto } from '../core/models';
       }
       @if (o.cancellationReason) { <p data-testid="order-cancel-reason">Cancellation reason: {{ o.cancellationReason }}</p> }
       @if (o.refundedAt) {
-        <p data-testid="order-refund">Refunded {{ o.refundAmount | currency: 'PLN' }} (ref. {{ o.refundReference }})</p>
+        <p data-testid="order-refund">Refunded {{ o.refundAmount | currency: 'PLN' }} @if (o.refundReference) { (ref. {{ o.refundReference }}) }</p>
       }
       <table class="items" data-testid="order-items">
         <thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead>
@@ -65,9 +72,10 @@ import { OrderDto } from '../core/models';
   `,
 })
 export class OrderView {
-  readonly order = input.required<OrderDto>();
-  label = (o: OrderDto) => statusLabel(o.status);
+  readonly order = input.required<ViewedOrder>();
+  label = (o: ViewedOrder) => statusLabel(o.status);
   statusText = statusLabel;
-  tone = (o: OrderDto) => statusTone(o.status);
-  shipment = (o: OrderDto) => shipmentLabel(o.shipmentMethod);
+  payment = PAYMENT_METHOD_LABELS;
+  tone = (o: ViewedOrder) => statusTone(o.status);
+  shipment = (o: ViewedOrder) => shipmentLabel(o.shipmentMethod);
 }

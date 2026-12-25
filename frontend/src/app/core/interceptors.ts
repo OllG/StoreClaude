@@ -1,5 +1,6 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { catchError, throwError } from 'rxjs';
 import { AuthService } from './auth.service';
@@ -32,13 +33,20 @@ export function toApiError(err: HttpErrorResponse): ApiError {
 export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const snack = inject(MatSnackBar);
   const auth = inject(AuthService);
+  const router = inject(Router);
   const silent = req.headers.has('X-Silent');
   if (silent) req = req.clone({ headers: req.headers.delete('X-Silent') });
   return next(req).pipe(
     catchError((err: HttpErrorResponse) => {
       const api = toApiError(err);
       const isLogin = req.url.endsWith('/auth/login');
-      if (err.status === 401 && !isLogin && auth.isLoggedIn()) auth.logout();
+      if (err.status === 401 && !isLogin && auth.isLoggedIn()) auth.sessionExpired();
+      if (api.code === 'PASSWORD_CHANGE_REQUIRED') {
+        // The stored user may be outdated (e.g. just promoted to staff), and the page needs the current role.
+        const open = () => router.navigateByUrl('/change-password');
+        if (auth.mustChangePassword()) open();
+        else auth.refresh().subscribe({ next: open, error: open });
+      }
       if (!silent && !(err.status === 401 && isLogin)) {
         snack.open(api.message, 'OK', { duration: 6000 });
       }

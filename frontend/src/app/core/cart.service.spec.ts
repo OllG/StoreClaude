@@ -29,6 +29,15 @@ describe('CartService', () => {
     expect(cart.quantityOf(1)).toBe(3);
   });
 
+  it('caps quantity at the per-product limit', () => {
+    const cart = TestBed.inject(CartService);
+    expect(cart.add(product({ stock: 100 }), 25)).toBe(10);
+    cart.setQuantity(1, 11);
+    expect(cart.quantityOf(1)).toBe(10);
+    cart.sync(new Map([[1, product({ stock: 4 })]]));
+    expect(cart.quantityOf(1)).toBe(4);
+  });
+
   it('keeps the row when the quantity input is cleared', () => {
     const cart = TestBed.inject(CartService);
     cart.add(product(), 2);

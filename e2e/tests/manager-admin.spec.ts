@@ -1,5 +1,5 @@
 import { test, expect } from '../support/fixtures';
-import { Api, createProduct, uid } from '../support/api';
+import { Api, createProduct, registerCustomer, uid } from '../support/api';
 import { ACCOUNTS } from '../support/accounts';
 
 test.describe('manager', () => {
@@ -86,7 +86,7 @@ test.describe('admin', () => {
     await page.getByTestId('employee-last-name').fill('Pracownik');
     await page.getByTestId('employee-email').fill(email);
     await page.getByTestId('employee-phone').fill('777888999');
-    await page.getByTestId('employee-password').fill('emp-pass');
+    await page.getByTestId('employee-password').fill('Start-pass-1');
     await page.getByTestId('employee-role').click();
     await page.getByTestId('employee-role-option-EMPLOYEE').click();
     await page.getByTestId('employee-save').click();
@@ -97,14 +97,43 @@ test.describe('admin', () => {
     const p = await ctx.newPage();
     await p.goto('/login');
     await p.getByTestId('login-email').fill(email);
-    await p.getByTestId('login-password').fill('emp-pass');
+    await p.getByTestId('login-password').fill('Start-pass-1');
     await p.getByTestId('login-submit').click();
-    await expect(p).not.toHaveURL(/\/login/);
+    // the admin chose this password, so it has to be changed before anything else works
+    await expect(p).toHaveURL(/\/change-password$/);
+    await p.goto('/admin');
+    await expect(p).toHaveURL(/\/change-password$/);
+    await p.getByTestId('password-current').fill('Start-pass-1');
+    await p.getByTestId('password-new').fill('Own-passw0rd-1');
+    await p.getByTestId('password-repeat').fill('Own-passw0rd-1');
+    await p.getByTestId('password-submit').click();
+    await expect(p).not.toHaveURL(/change-password/);
     await expect(p.getByTestId('nav-account-menu')).toBeVisible();
     await p.goto('/admin');
     await expect(p.getByTestId('admin-menu')).toBeVisible();
     for (const id of ['orders', 'customers', 'restock']) await expect(p.getByTestId(`admin-menu-${id}`)).toBeVisible();
     for (const id of ['products', 'discounts', 'stats', 'users']) await expect(p.getByTestId(`admin-menu-${id}`)).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test('resets a password: old session ends and the user must choose a new one', async ({ page, browser, baseURL }) => {
+    const cust = await registerCustomer(baseURL!);
+    await page.goto('/admin/users');
+    await page.getByTestId('users-search').fill(cust.email);
+    await page.getByTestId('users-search-submit').click();
+    await page.locator(`[data-email="${cust.email}"]`).getByTestId('user-reset-password').click();
+    await page.getByTestId('reset-password-input').fill('Temp-passw0rd');
+    await page.getByTestId('reset-password-save').click();
+    await expect(page.getByTestId('reset-password-form')).toBeHidden();
+    expect(await cust.api.status('/api/me')).toBe(401);
+
+    const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    const p = await ctx.newPage();
+    await p.goto('/login');
+    await p.getByTestId('login-email').fill(cust.email);
+    await p.getByTestId('login-password').fill('Temp-passw0rd');
+    await p.getByTestId('login-submit').click();
+    await expect(p.getByTestId('password-required')).toBeVisible();
     await ctx.close();
   });
 });

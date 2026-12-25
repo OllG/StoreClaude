@@ -1,7 +1,9 @@
 package com.store.product;
 
+import com.store.common.AuditService;
 import com.store.common.ConflictException;
 import com.store.common.NotFoundException;
+import com.store.common.PageDto;
 import com.store.discount.Discount;
 import com.store.discount.DiscountInfo;
 import com.store.discount.DiscountRepository;
@@ -20,10 +22,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
 import java.util.Map;
-import com.store.common.PageDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -42,9 +45,11 @@ public class ProductService {
     private final UserRepository users;
     private final EntityManager em;
     private final Clock clock;
+    private final AuditService audit;
 
     public ProductService(ProductRepository products, DiscountRepository discounts,
-                          StockDeliveryRepository deliveries, UserRepository users, EntityManager em, Clock clock) {
+                          StockDeliveryRepository deliveries, UserRepository users, EntityManager em, Clock clock, AuditService audit) {
+        this.audit = audit;
         this.products = products;
         this.discounts = discounts;
         this.deliveries = deliveries;
@@ -94,27 +99,33 @@ public class ProductService {
                 page.getTotalElements());
     }
 
-    public AdminProductDto create(ProductRequests.Create req) {
+    public AdminProductDto create(ProductRequests.Create req, Long actorId) {
         Product p = new Product();
         apply(p, req.name(), req.description(), req.imageUrl(), req.category(), req.regularPrice(), req.costPrice(),
                 req.lowStockThreshold());
         p.setStock(req.stock());
         p.setCreatedAt(clock.instant());
-        return admin(products.saveAndFlush(p));
+        products.saveAndFlush(p);
+        audit.record(actorId, "PRODUCT_CREATED", "PRODUCT", p.getId(), p.getName() + ", price " + p.getRegularPrice());
+        return admin(p);
     }
 
-    public AdminProductDto update(long id, ProductRequests.Update req) {
+    public AdminProductDto update(long id, ProductRequests.Update req, Long actorId) {
         Product p = lock(id);
+        Map<String, Object> before = audited(p);
         requireAboveFixedDiscounts(id, req.regularPrice());
         apply(p, req.name(), req.description(), req.imageUrl(), req.category(), req.regularPrice(), req.costPrice(),
                 req.lowStockThreshold());
         products.flush();
+        audit.record(actorId, "PRODUCT_CHANGED", "PRODUCT", id, changes(before, audited(p)));
         return admin(p);
     }
 
-    public AdminProductDto changeStatus(long id, ProductStatus status) {
+    public AdminProductDto changeStatus(long id, ProductStatus status, Long actorId) {
         Product p = find(id);
+        audit.record(actorId, "PRODUCT_STATUS_CHANGED", "PRODUCT", id, p.getStatus() + " -> " + status);
         p.setStatus(status);
+        p.setAutoDeactivated(false); // an explicit decision replaces the automatic one
         products.flush();
         if (status == ProductStatus.PHASING_OUT) {
             products.deactivateIfSoldOut(id);
@@ -123,9 +134,10 @@ public class ProductService {
         return admin(p);
     }
 
-    public AdminProductDto changePrice(long id, BigDecimal regularPrice) {
+    public AdminProductDto changePrice(long id, BigDecimal regularPrice, Long actorId) {
         Product p = lock(id);
         requireAboveFixedDiscounts(id, regularPrice);
+        audit.record(actorId, "PRICE_CHANGED", "PRODUCT", id, p.getRegularPrice() + " -> " + regularPrice);
         p.setRegularPrice(regularPrice);
         products.flush();
         return admin(p);
@@ -194,6 +206,37 @@ public class ProductService {
 
     private static BigDecimal price(Product p, Discount d) {
         return d == null ? p.getRegularPrice() : d.priceFor(p.getRegularPrice());
+    }
+
+    private static Map<String, Object> audited(Product p) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("name", p.getName());
+        m.put("price", p.getRegularPrice());
+        m.put("cost", p.getCostPrice());
+        m.put("category", p.getCategory());
+        m.put("low stock threshold", p.getLowStockThreshold());
+        m.put("image", p.getImageUrl());
+        m.put("description", p.getDescription());
+        return m;
+    }
+
+    /** "price: 10.00 -> 12.50; ..." for the fields that differ. Long texts are cut, so every change stays visible. */
+    private static String changes(Map<String, Object> before, Map<String, Object> after) {
+        List<String> parts = new ArrayList<>();
+        after.forEach((field, value) -> {
+            Object old = before.get(field);
+            boolean same = old instanceof BigDecimal a && value instanceof BigDecimal b
+                    ? a.compareTo(b) == 0 : Objects.equals(old, value);
+            if (!same) {
+                parts.add(field + ": " + shorten(old) + " -> " + shorten(value));
+            }
+        });
+        return parts.isEmpty() ? "no changes" : String.join("; ", parts);
+    }
+
+    private static String shorten(Object value) {
+        String s = String.valueOf(value);
+        return s.length() > 200 ? s.substring(0, 200) + "..." : s;
     }
 
     private Product find(long id) {

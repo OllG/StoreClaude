@@ -11,6 +11,7 @@ import com.store.user.ShipmentMethod;
 import com.store.user.User;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -23,7 +24,7 @@ class OrderPlacementTest extends AbstractOrderTest {
 
         assertThat(o.get("status").asString()).isEqualTo("AWAITING_PAYMENT");
         assertThat(o.get("group").asString()).isEqualTo("ACTIVE");
-        assertThat(o.get("orderNumber").asString()).matches("ST-\\d{4}-\\d{6}");
+        assertThat(o.get("orderNumber").asString()).matches("ST-\\d{4}-[2-9A-HJKMNP-Z]{10}");
         assertThat(o.get("userId").isNull()).isTrue();
         assertThat(o.get("totalAmount").decimalValue()).isEqualByComparingTo("76.50");
         assertThat(o.get("items").get(0).get("lineTotal").decimalValue()).isEqualByComparingTo("76.50");
@@ -45,7 +46,7 @@ class OrderPlacementTest extends AbstractOrderTest {
 
         String body = """
                 {"items":[{"productId":%d,"quantity":2,"price":0.01,"unitPrice":0.01}],"totalAmount":0.01,
-                 "contact":%s,"shipmentMethod":"STORE_PICKUP"}""".formatted(p.getId(), contact(unique("a") + "@test.local"));
+                 "contact":%s,"paymentMethod":"BANK_TRANSFER","shipmentMethod":"STORE_PICKUP"}""".formatted(p.getId(), contact(unique("a") + "@test.local"));
         JsonNode o = place(null, body);
         assertThat(o.get("items").get(0).get("unitPrice").decimalValue()).isEqualByComparingTo("80.00");
         assertThat(o.get("totalAmount").decimalValue()).isEqualByComparingTo("160.00");
@@ -54,7 +55,7 @@ class OrderPlacementTest extends AbstractOrderTest {
         // without a discount the regular price is used
         Product q = createProduct(unique("Desk"), "30.00", 10);
         String body2 = """
-                {"items":[{"productId":%d,"quantity":1,"price":1}],"contact":%s,"shipmentMethod":"STORE_PICKUP"}"""
+                {"items":[{"productId":%d,"quantity":1,"price":1}],"contact":%s,"paymentMethod":"BANK_TRANSFER","shipmentMethod":"STORE_PICKUP"}"""
                 .formatted(q.getId(), contact(unique("a") + "@test.local"));
         assertThat(place(null, body2).get("totalAmount").decimalValue()).isEqualByComparingTo("30.00");
     }
@@ -85,14 +86,14 @@ class OrderPlacementTest extends AbstractOrderTest {
         Product p = createProduct(unique("V"), "5.00", 10);
         String email = unique("v") + "@test.local";
         // empty items, zero quantity
-        call(post("/api/orders"), null, "{\"items\":[],\"contact\":%s,\"shipmentMethod\":\"STORE_PICKUP\"}"
+        call(post("/api/orders"), null, "{\"items\":[],\"contact\":%s,\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"STORE_PICKUP\"}"
                 .formatted(contact(email)), 400);
         call(post("/api/orders"), null, courierBody(email, p.getId(), 0), 400);
         // courier needs an address, locker needs a code
         call(post("/api/orders"), null, ("{\"items\":[{\"productId\":%d,\"quantity\":1}],\"contact\":%s,"
-                + "\"shipmentMethod\":\"COURIER\"}").formatted(p.getId(), contact(email)), 400);
+                + "\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"COURIER\"}").formatted(p.getId(), contact(email)), 400);
         call(post("/api/orders"), null, ("{\"items\":[{\"productId\":%d,\"quantity\":1}],\"contact\":%s,"
-                + "\"shipmentMethod\":\"PARCEL_LOCKER\"}").formatted(p.getId(), contact(email)), 400);
+                + "\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"PARCEL_LOCKER\"}").formatted(p.getId(), contact(email)), 400);
         // unknown product
         assertError(call(post("/api/orders"), null, courierBody(email, 999999999L, 1), 404), "NOT_FOUND");
         assertThat(stock(p)).isEqualTo(10);
@@ -127,7 +128,7 @@ class OrderPlacementTest extends AbstractOrderTest {
         User customer = createUser(Role.CUSTOMER);
         Product p = createProduct(unique("Locker"), "5.00", 10);
         String body = ("{\"items\":[{\"productId\":%d,\"quantity\":1}],\"contact\":%s,"
-                + "\"shipmentMethod\":\"PARCEL_LOCKER\",\"parcelLockerCode\":\"KRA01M\"}")
+                + "\"paymentMethod\":\"BANK_TRANSFER\",\"shipmentMethod\":\"PARCEL_LOCKER\",\"parcelLockerCode\":\"KRA01M\"}")
                 .formatted(p.getId(), contact(customer.getEmail()));
         JsonNode o = place(bearer(customer), body);
         assertThat(o.get("userId").asLong()).isEqualTo(customer.getId());
@@ -154,12 +155,24 @@ class OrderPlacementTest extends AbstractOrderTest {
         JsonNode o = place(null, courierBody(email, p.getId(), 1));
         String number = o.get("orderNumber").asString();
 
-        JsonNode found = call(get("/api/orders/track").param("number", number).param("email", email.toUpperCase()),
-                null, null, 200);
-        assertThat(found.get("id").asLong()).isEqualTo(o.get("id").asLong());
-        assertError(call(get("/api/orders/track").param("number", number).param("email", "other@test.local"),
-                null, null, 404), "NOT_FOUND");
-        call(get("/api/orders/track").param("number", "ST-1999-000000").param("email", email), null, null, 404);
+        JsonNode found = track(number.toLowerCase(), email.toUpperCase(), 200);
+        assertThat(found.get("orderNumber").asString()).isEqualTo(number);
+        assertThat(found.get("items")).hasSize(1);
+        // no personal data, whatever the field is called
+        for (String hidden : List.of("id", "userId", "contact", "shippingAddress", "parcelLockerCode", "refundReference")) {
+            assertThat(found.has(hidden)).as(hidden).isFalse();
+        }
+        assertThat(found.toString()).doesNotContain("Gina", "Guest", "Floriańska", email.toLowerCase());
+        assertError(track(number, "other@test.local", 404), "NOT_FOUND");
+        track("ST-1999-000000", email, 404);
+        // the old GET with personal data in the URL is gone
+        assertThat(mvc.perform(get("/api/orders/track").param("number", number).param("email", email))
+                .andReturn().getResponse().getStatus()).isNotEqualTo(200);
+    }
+
+    private JsonNode track(String number, String email, int expected) throws Exception {
+        return call(post("/api/orders/track"), null,
+                "{\"number\":\"%s\",\"email\":\"%s\"}".formatted(number, email), expected);
     }
 
     @Test
@@ -225,8 +238,7 @@ class OrderPlacementTest extends AbstractOrderTest {
         assertThat(last.get("note").asString()).isEqualTo("cash");
         assertThat(adminView.get("paidAt").isNull()).isFalse();
 
-        JsonNode publicView = call(get("/api/orders/track").param("number", o.get("orderNumber").asString())
-                .param("email", email), null, null, 200);
+        JsonNode publicView = track(o.get("orderNumber").asString(), email, 200);
         assertThat(publicView.get("history").get(1).get("changedBy").isNull()).isTrue();
         assertThat(publicView.get("history").get(1).get("note").isNull()).isTrue();
     }

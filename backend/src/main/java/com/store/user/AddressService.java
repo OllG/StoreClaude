@@ -1,5 +1,7 @@
 package com.store.user;
 
+import com.store.common.AuditService;
+import com.store.common.AuthPrincipal;
 import com.store.common.NotFoundException;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -12,10 +14,14 @@ public class AddressService {
 
     private final AddressRepository addresses;
     private final UserRepository users;
+    private final UserService userService;
+    private final AuditService audit;
 
-    public AddressService(AddressRepository addresses, UserRepository users) {
+    public AddressService(AddressRepository addresses, UserRepository users, UserService userService, AuditService audit) {
         this.addresses = addresses;
         this.users = users;
+        this.userService = userService;
+        this.audit = audit;
     }
 
     @Transactional(readOnly = true)
@@ -57,6 +63,41 @@ public class AddressService {
         if (wasDefault) {
             addresses.findByUserIdOrderByIdAsc(userId).stream().findFirst().ifPresent(n -> n.setDefault(true));
         }
+    }
+
+    // ---- the same operations by staff on someone else's account: checked and audited ----
+
+    @Transactional(readOnly = true)
+    public List<AddressDto> listAsStaff(AuthPrincipal actor, long userId) {
+        userService.requireCustomerOrAdmin(actor.role(), userId);
+        return list(userId);
+    }
+
+    public AddressDto createAsStaff(AuthPrincipal actor, long userId, AddressRequest req) {
+        userService.requireCustomerOrAdmin(actor.role(), userId);
+        AddressDto created = create(userId, req);
+        audit.record(actor.id(), "ADDRESS_ADDED", "USER", userId, describe(created));
+        return created;
+    }
+
+    public AddressDto updateAsStaff(AuthPrincipal actor, long userId, long addressId, AddressRequest req) {
+        userService.requireCustomerOrAdmin(actor.role(), userId);
+        String before = describe(AddressDto.from(find(userId, addressId)));
+        AddressDto updated = update(userId, addressId, req);
+        audit.record(actor.id(), "ADDRESS_CHANGED", "USER", userId, before + " -> " + describe(updated));
+        return updated;
+    }
+
+    public void deleteAsStaff(AuthPrincipal actor, long userId, long addressId) {
+        userService.requireCustomerOrAdmin(actor.role(), userId);
+        String before = describe(AddressDto.from(find(userId, addressId)));
+        delete(userId, addressId);
+        audit.record(actor.id(), "ADDRESS_DELETED", "USER", userId, before);
+    }
+
+    private static String describe(AddressDto a) {
+        return "address %d: %s, %s, %s %s, %s%s".formatted(a.id(), a.label(), a.street(), a.postalCode(), a.city(),
+                a.country(), a.isDefault() ? " (default)" : "");
     }
 
     private Address find(long userId, long addressId) {

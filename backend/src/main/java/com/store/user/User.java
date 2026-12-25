@@ -5,12 +5,15 @@ import java.time.Instant;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 
 @Entity
 @Table(name = "users")
 @Getter
 @Setter
 @NoArgsConstructor
+/* Writes only changed columns, so saving a preference cannot undo a concurrent password reset or deactivation. */
+@DynamicUpdate
 public class User {
 
     @Id
@@ -40,6 +43,14 @@ public class User {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Set for passwords chosen by someone else; until changed, only the password change is allowed. */
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword;
+
+    /** Copied into every JWT; tokens with an older value are rejected. */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "preferred_shipment_method")
     private ShipmentMethod preferredShipmentMethod;
@@ -49,6 +60,11 @@ public class User {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    /** Ends every session of this user. */
+    public void revokeTokens() {
+        tokenVersion++;
+    }
 
     public String fullName() {
         return firstName + " " + lastName;

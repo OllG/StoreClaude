@@ -8,6 +8,7 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
@@ -33,24 +34,33 @@ public class JwtService {
 
     public String generate(User user) {
         Instant now = clock.instant();
+        Duration lifetime = user.getRole() == Role.CUSTOMER ? properties.expiration() : properties.staffExpiration();
         return Jwts.builder()
                 .subject(String.valueOf(user.getId()))
                 .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
                 .claim("name", user.getFirstName() + " " + user.getLastName())
+                .claim("ver", user.getTokenVersion())
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(properties.expiration())))
+                .expiration(Date.from(now.plus(lifetime)))
                 .signWith(key, Jwts.SIG.HS256)
                 .compact();
     }
 
-    /** Returns the principal for a valid, unexpired token, otherwise empty. */
-    public Optional<AuthPrincipal> parse(String token) {
+    /** What the filter needs from a token; everything else is read from the database. */
+    public record TokenClaims(long userId, int version) {
+    }
+
+    /** Returns the claims of a valid, unexpired token, otherwise empty. */
+    public Optional<TokenClaims> parse(String token) {
         try {
             Claims c = Jwts.parser().verifyWith(key).clock(() -> Date.from(clock.instant())).build()
                     .parseSignedClaims(token).getPayload();
-            return Optional.of(new AuthPrincipal(Long.parseLong(c.getSubject()), c.get("email", String.class),
-                    Role.valueOf(c.get("role", String.class)), c.get("name", String.class)));
+            Integer version = c.get("ver", Integer.class);
+            if (version == null) {
+                return Optional.empty(); // issued before token versions existed
+            }
+            return Optional.of(new TokenClaims(Long.parseLong(c.getSubject()), version));
         } catch (JwtException | IllegalArgumentException e) {
             return Optional.empty();
         }

@@ -11,7 +11,8 @@ Spring Boot API with PostgreSQL, and an Angular single-page app served by nginx,
 - **Checkout:** as a guest, or logged in with saved addresses. Shipment methods are courier, parcel locker and store pickup. Logged-in customers get their preferred method and parcel locker prefilled next time.
 - **Stock safety:** stock is decremented with one atomic conditional `UPDATE`, so the last copy of a product cannot be sold twice. An order that would oversell gets HTTP 409 and is rolled back.
 - **Server-side prices:** the server applies active discounts. Prices sent by the client are ignored.
-- **Order tracking:** by order number and email.
+- **Order tracking:** by a random order number and the email. It shows no name, address or phone.
+- **Payment deadline:** unpaid orders are cancelled and their stock returned after 24 hours (fast payment) or 72 hours (bank transfer). There is no payment gateway; staff confirm payments by hand.
 - **Customer account:** profile, addresses, order history, and "Confirm delivery".
 - **Staff panel:** orders, payments, shipping, cancellations, returns, refunds, customers, restocking, products, discounts, stats charts (orders, revenue and income by day, week or month), and user and role management.
 
@@ -19,7 +20,7 @@ Spring Boot API with PostgreSQL, and an Angular single-page app served by nginx,
 
 | Layer | Technology |
 |---|---|
-| Backend | JDK 25, Spring Boot 4.2.0 (Web MVC, Data JPA, Security, Validation, Flyway, Actuator), jjwt 0.13.0, MapStruct 1.6.3, Lombok 1.18.48, springdoc-openapi 3.3.0 |
+| Backend | JDK 25, Spring Boot 4.2.1 (Web MVC, Data JPA, Security, Validation, Flyway, Actuator), jjwt 0.13.0, MapStruct 1.6.3, Lombok 1.18.48, springdoc-openapi 3.3.0 |
 | Database | PostgreSQL 17, schema managed by Flyway |
 | Frontend | Angular 22, Angular Material 22, ng2-charts 11 (Chart.js), Vitest (jsdom) |
 | Serving | nginx (SPA and `/api` proxy) |
@@ -33,12 +34,14 @@ Spring Boot API with PostgreSQL, and an Angular single-page app served by nginx,
 
 ```bash
 cp .env.example .env
-# edit .env and set JWT_SECRET, e.g. the output of: openssl rand -base64 48
+chmod 600 .env
+# edit .env: set POSTGRES_PASSWORD and JWT_SECRET (the file shows how to generate them),
+# and SPRING_PROFILES_ACTIVE=dev if you want the mock data
 docker compose up --build
 ```
 
 - Shop: http://localhost:4200
-- Swagger UI: http://localhost:8080/swagger-ui.html
+- Swagger UI (`dev` profile only): http://localhost:8080/swagger-ui.html
 - Health: http://localhost:8080/actuator/health
 
 The `dev` profile seeds the mock data in [Mock data](#mock-data), but only when the `users` table is empty. To reset to fresh seed data:
@@ -52,8 +55,10 @@ docker compose up --build
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `store` | Database name and credentials |
-| `SPRING_PROFILES_ACTIVE` | `dev` | `dev` enables the seeder |
+| `POSTGRES_DB`, `POSTGRES_USER` | `store` | Database name and user |
+| `POSTGRES_PASSWORD` | none (required) | Stored in the database volume at the first start; changing it later needs `ALTER USER` in the database too |
+| `SPRING_PROFILES_ACTIVE` | empty | `dev` enables the seeder (accounts with published passwords) and Swagger |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | empty | First admin, created only without `dev` and while there is none. Must be changed at the first login |
 | `JWT_SECRET` | none (required) | HS256 key, at least 32 bytes |
 
 PostgreSQL is not published to the host.
@@ -68,9 +73,9 @@ Roles are hierarchical: ADMIN > MANAGER > EMPLOYEE > CUSTOMER. Each higher role 
 | CUSTOMER | Guest rights, plus profile, saved addresses, order history, confirm delivery |
 | EMPLOYEE | See orders and customers. Mark paid, change status, add carrier and tracking number. Cancel orders, record returns and refunds. Restock after delivery. Correct customer contact details, and order contact details before shipping |
 | MANAGER | Add products, deactivate or phase out products, change regular prices, set discounts, view stats charts |
-| ADMIN | Everything above, plus create employee accounts, assign roles, activate or deactivate accounts |
+| ADMIN | Everything above, plus create employee accounts, assign roles, activate or deactivate accounts, reset passwords. Only an ADMIN can see or edit staff accounts |
 
-Authentication is stateless JWT with the role in its claims. Passwords are BCrypt-hashed. There are no password-strength rules yet, so any non-empty password works.
+Authentication is stateless JWT with the role in its claims. Passwords are BCrypt-hashed. New passwords need at least 8 characters (12 for staff) with a lowercase letter, a capital letter and a digit. The seeded accounts are an exception. Passwords chosen by an admin must be changed at the first login, and changing a password ends all other sessions.
 
 ## Order lifecycle
 
@@ -78,7 +83,7 @@ Authentication is stateless JWT with the role in its claims. Passwords are BCryp
 stateDiagram-v2
     [*] --> AWAITING_PAYMENT
     AWAITING_PAYMENT --> IN_REALIZATION: mark paid
-    AWAITING_PAYMENT --> CANCELLED: cancel (stock restored)
+    AWAITING_PAYMENT --> CANCELLED: cancel or payment deadline passed (stock restored)
     IN_REALIZATION --> AWAITING_COURIER
     AWAITING_COURIER --> SHIPPED: tracking number required
     SHIPPED --> DELIVERED: employee or customer confirms
@@ -113,7 +118,7 @@ Accounts (login, role, password in parentheses):
 | katarzyna.wisniewska@example.com | CUSTOMER | (katarzyna123) | Customer 2: COURIER, 2 addresses (Home default, Work) |
 | michal.zielinski@example.com | CUSTOMER | (michal123) | Customer 3: COURIER, 1 address |
 
-Orders. The sequence part is fixed on a fresh database (oldest first). The year is the year of the order date, so it reflects the seed run (2026 here). Tracking numbers follow `6200000000NNPL`.
+Orders. Seeded orders have fixed numbers (oldest first); all other orders get random ones. The year is the year of the order date, so it reflects the seed run (2026 here). Tracking numbers follow `6200000000NNPL`.
 
 | # | Order number | Customer or guest email | Status | Tracking |
 |---|---|---|---|---|
@@ -135,7 +140,7 @@ Orders. The sequence part is fixed on a fresh database (oldest first). The year 
 | 16 | ST-2026-000016 | michal.zielinski@example.com | IN_REALIZATION | none |
 | 17 | ST-2026-000017 | pawel.wojcik@example.pl (guest) | AWAITING_PAYMENT | none |
 
-Guest orders have no account. Track them with the order number and email. Orders 1 to 17 cover the cases of the seed data as follows: customer 1 has 2 DELIVERED and 1 SHIPPED, customer 2 has 2 DELIVERED, customer 3 has 1 IN_REALIZATION, and the guests have 1 DELIVERED (#7), 1 SHIPPED (#14) and 1 AWAITING_PAYMENT (#17). The other orders add data for the charts. Orders #16 and #17 hold stock but are not finished.
+Guest orders have no account. Track them with the order number and email. Orders 1 to 17 cover the cases of the seed data as follows: customer 1 has 2 DELIVERED and 1 SHIPPED, customer 2 has 2 DELIVERED, customer 3 has 1 IN_REALIZATION, and the guests have 1 DELIVERED (#7), 1 SHIPPED (#14) and 1 AWAITING_PAYMENT (#17). The other orders add data for the charts. Orders #16 and #17 hold stock but are not finished. #17 is an unpaid bank transfer, so it is cancelled automatically about 2 to 3 days after seeding.
 
 Products (16, prices in PLN):
 
@@ -177,26 +182,54 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
 
 ### End-to-end tests (Playwright)
 
-The E2E suite in `e2e/` runs against the full stack, so start it first:
+The E2E suite in `e2e/` runs against the full stack, so start it first. The override raises the rate limits, because the suite logs in many times from one address. The separate project name (`-p`) gives it its own database, so your data stays clean; stop your normal stack first, because both use the same ports:
 
 ```bash
-docker compose up --build -d
+docker compose down
+SPRING_PROFILES_ACTIVE=dev docker compose -p store-e2e -f docker-compose.yml -f docker-compose.e2e.yml up --build -d
 
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/e2e":/e2e -w /e2e mcr.microsoft.com/playwright:v1.66.0-noble npm install
 
-docker run --rm --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp --network store_default -v "$PWD/e2e":/e2e -w /e2e \
-  -e BASE_URL=http://frontend mcr.microsoft.com/playwright:v1.66.0-noble \
+docker run --rm --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp --network store-e2e_default -v "$PWD/e2e":/e2e -w /e2e \
+  -e BASE_URL=http://frontend:8080 mcr.microsoft.com/playwright:v1.66.0-noble \
   npx playwright test
 ```
 
-Traces and screenshots of failed tests are written to `e2e/test-results/`. Do not commit that folder. Stop the stack with `docker compose down` when you are done. Each E2E run leaves its test data in the database; `docker compose down -v` restores the clean seed on the next start.
+Traces and screenshots of failed tests are written to `e2e/test-results/`. Do not commit that folder. When you are done, remove the test stack and its database with `docker compose -p store-e2e -f docker-compose.yml -f docker-compose.e2e.yml down -v`.
 
-Ports 4200 and 8080 are bound to 127.0.0.1 only, because the seeded accounts have published passwords. Set `JWT_SECRET` before the first start: it is empty in `.env.example` and the stack will not start without it.
+Ports 4200 and 8080 are bound to 127.0.0.1 only, because the seeded accounts have published passwords. The stack does not start without `JWT_SECRET` and `POSTGRES_PASSWORD`.
+
+## Sharing it through a public link
+
+```bash
+docker compose --profile tunnel up -d
+docker compose logs tunnel      # shows the https://....trycloudflare.com address
+docker compose --profile tunnel stop tunnel
+```
+
+This Cloudflare Quick Tunnel needs no account and is meant for demos: the address changes at every start and there is no uptime guarantee. **While it runs, the site is on the public internet.** With the `dev` profile the accounts above, including the admin, have published passwords, so share the link privately and ask people not to enter real details.
+
+## Real use
+
+- Start with an empty database and an empty `SPRING_PROFILES_ACTIVE`. Turning `dev` off later does not remove the mock accounts.
+- Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the first start, log in, change the password, then remove both.
+- Put an HTTPS proxy in front, or use a named Cloudflare tunnel. If the proxy is not the `tunnel` service, set `TRUSTED_PROXY` (and the header in `frontend/nginx/default.conf.template`), or all visitors share one rate limit.
+- Run one backend instance: failed-login counters are kept in memory.
+- Who changed users, products, prices and discounts is in the `audit_log` table.
+
+### Updating the images
+
+Images are pinned by digest, so the base images do not change by themselves. The Dockerfiles also install the latest OS security updates, so a build without cache can still differ. To update one, look up the current digest and replace it in the compose file or Dockerfile:
+
+```bash
+docker buildx imagetools inspect postgres:17 --format '{{.Manifest.Digest}}'
+```
 
 ## Project layout
 
 ```
 docker-compose.yml          app stack: db, backend, frontend
+docker-compose.e2e.yml      raised rate limits for the E2E tests
 docker-compose.test.yml     backend tests with the dind sidecar
 .env.example                copy to .env
 backend/                    Spring Boot app (com.store.*), Flyway migrations

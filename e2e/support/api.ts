@@ -60,6 +60,7 @@ export async function placeOrder(api: Api, spec: OrderSpec) {
     items: spec.items,
     contact: { firstName: 'Test', lastName: 'Buyer', email: spec.email ?? `buyer-${uid()}@example.com`, phone: '500100200' },
     shipmentMethod: method,
+    paymentMethod: 'BANK_TRANSFER',
     parcelLockerCode: method === 'PARCEL_LOCKER' ? spec.locker ?? 'WAW01A' : undefined,
     address: method === 'COURIER' ? { street: 'Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'Poland' } : undefined,
   });
@@ -80,16 +81,19 @@ export async function advanceOrder(emp: Api, id: number, target: 'IN_REALIZATION
   await setStatus(emp, id, 'SHIPPED');
 }
 
+/** Meets the customer rules: 8 characters, both cases, a digit. */
+export const PASSWORD = 'E2e-Passw0rd';
+
 /** Registers a fresh customer through the API; returns an Api authenticated as them plus credentials. */
 export async function registerCustomer(baseURL: string) {
   const email = `cust-${uid()}@example.com`;
   const anon = await request.newContext({ baseURL });
   const r = await anon.post('/api/auth/register', {
-    data: { firstName: 'Cora', lastName: 'Customer', email, phone: '500600700', password: 'pw' },
+    data: { firstName: 'Cora', lastName: 'Customer', email, phone: '500600700', password: PASSWORD },
   });
   if (!r.ok()) throw new Error(`register: ${r.status()} ${await r.text()}`);
   const { token } = await r.json();
   await anon.dispose();
   const api = new Api(await request.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer ${token}` } }), token);
-  return { email, password: 'pw', api };
+  return { email, password: PASSWORD, api };
 }

@@ -6,7 +6,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
-import { CartService } from '../core/cart.service';
+import { CartService, maxQuantity } from '../core/cart.service';
 import { ProductDto } from '../core/models';
 import { ShopApi } from '../core/shop-api.service';
 import { ProductImage } from '../shared/product-image';
@@ -34,7 +34,7 @@ import { StockBadge } from '../shared/stock-badge';
           <div class="buy">
             <mat-form-field class="qty">
               <mat-label>Quantity</mat-label>
-              <input matInput type="number" min="1" [max]="p.stock" [ngModel]="qty()" (ngModelChange)="setQty($event, p)"
+              <input matInput type="number" min="1" [max]="max(p.stock)" [ngModel]="qty()" (ngModelChange)="setQty($event, p)"
                 [disabled]="p.stock <= 0" data-testid="product-quantity" />
             </mat-form-field>
             <button mat-flat-button (click)="add(p)" [disabled]="p.stock <= 0" data-testid="add-to-cart">Add to cart</button>
@@ -66,6 +66,7 @@ export class ProductDetail {
   protected readonly product = signal<ProductDto | null>(null);
   protected readonly notFound = signal(false);
   protected readonly qty = signal(1);
+  protected readonly max = maxQuantity;
 
   constructor() {
     effect(() => {
@@ -79,7 +80,7 @@ export class ProductDetail {
 
   protected setQty(v: number | null, p: ProductDto): void {
     const n = Math.floor(Number(v) || 1);
-    this.qty.set(Math.max(1, Math.min(n, Math.max(p.stock, 1))));
+    this.qty.set(Math.max(1, Math.min(n, Math.max(maxQuantity(p.stock), 1))));
   }
 
   protected add(p: ProductDto): void {
